@@ -4,7 +4,10 @@ import { fsCurrentPath, fsNavigate } from './fileManager.js';
 const homeScreen = document.getElementById('homeScreen');
 const topbarHint = document.getElementById('topbarHint');
 
-const panelTitles = { files: 'Файлы', stems: 'Stem Splitter', bpm: 'BPM & Key', track: 'Трек' };
+const panelTitles = {
+  files: 'Файлы', stems: 'Stem Splitter', bpm: 'BPM & Key', track: 'Трек',
+  hotcues: 'Hot Cues', compatible: 'Совместимые треки',
+};
 
 export function showPanel(name) {
   homeScreen.classList.add('hidden');
@@ -17,6 +20,9 @@ export function showPanel(name) {
   }
   if (name === 'track') {
     import('./trackView.js').then(m => m.onTrackViewShow());
+  }
+  if (name === 'compatible') {
+    import('./compatible.js').then(m => m.onCompatibleShow());
   }
 }
 
@@ -33,4 +39,7 @@ document.querySelectorAll('.mode-card-big').forEach(card => {
 document.getElementById('backFromFiles').addEventListener('click', showHome);
 document.getElementById('backFromStems').addEventListener('click', showHome);
 document.getElementById('backFromBpm').addEventListener('click', showHome);
+document.getElementById('backFromHotcues')?.addEventListener('click', showHome);
+document.getElementById('backFromCompatible')?.addEventListener('click', showHome);
+document.getElementById('hotcuesGoFiles')?.addEventListener('click', () => showPanel('files'));
 document.getElementById('backFromTrack').addEventListener('click', () => showPanel('files'));

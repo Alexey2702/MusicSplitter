@@ -14,6 +14,8 @@ Built with Python (Flask + pywebview) and vanilla JS.
 - **Analysis cache** — results stored in `.analysis_cache.json`, invalidated on file change; re-analyzes if key confidence < 75%
 - **File manager** — browse, play, rename, delete audio files; quick access to Desktop/Downloads/Music
 - **Bottom player bar** — shows BPM and key for currently playing track
+- **Hot Cues** — auto-place up to 8 cues from downbeats and structural sections (Intro, Drop, Break…); edit labels, time, add/remove; saved per track in browser storage
+- **Compatible tracks** — harmonic mix helper: Camelot wheel highlight, BPM filter (±%), scan a library folder for mixable tracks
 
 ## Requirements
 

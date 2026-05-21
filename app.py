@@ -5,7 +5,28 @@ import os
 import json
 
 from Main import separate_audio_with_progress, separate_two_stems
+from music_analysis import (
+    detect_hot_cues,
+    scan_audio_files,
+    scan_audio_files_flat,
+    filter_compatible_tracks,
+    CAMELOT_ORDER,
+)
 import soundfile as sf
+import logging
+
+def _silence_essentia_logs():
+    """Убрать сотни строк INFO в терминале при анализе."""
+    try:
+        import essentia
+        if hasattr(essentia, 'log'):
+            essentia.log.infoActive = False
+            essentia.log.warningActive = False
+    except ImportError:
+        pass
+    logging.getLogger('essentia').setLevel(logging.ERROR)
+
+_silence_essentia_logs()
 
 flask_app = Flask(__name__, template_folder='templates', static_folder='static')
 
@@ -71,6 +92,10 @@ separation_state = {
 @flask_app.route('/')
 def index():
     return send_from_directory('templates', 'index.html')
+
+@flask_app.route('/favicon.ico')
+def favicon():
+    return '', 204
 
 @flask_app.route('/api/separate', methods=['POST'])
 def separate():
@@ -363,44 +388,62 @@ def _to_camelot(key_note, scale):
     lookup = raw + suffix
     return CAMELOT_MAP.get(lookup, '?')
 
-@flask_app.route('/api/analyze')
-def analyze_track():
+def _analyze_path(path, fast=False):
+    """Анализ BPM/Key; использует кэш. fast=True — ~3–5× быстрее (пакетный режим)."""
     import librosa
     import numpy as np
+    from collections import defaultdict
     try:
         import essentia.standard as es
         HAS_ESSENTIA = True
     except ImportError:
         HAS_ESSENTIA = False
 
-    path = request.args.get('path')
-    if not path or not os.path.exists(path):
-        return jsonify({'error': 'Файл не найден'}), 404
-
-    # ── Cache lookup ──
     cached = _cache_get(path)
     if cached:
-        result = {k: v for k, v in cached.items() if not k.startswith('_')}
-        result['cached'] = True
-        return jsonify(result)
+        out = {k: v for k, v in cached.items() if not k.startswith('_')}
+        out['cached'] = True
+        return out
 
-    try:
-        # ── Load & normalize via librosa ──
-        y, sr = librosa.load(path, sr=44100, mono=True)
-        peak = np.max(np.abs(y))
-        if peak > 0:
-            y = y / peak * 0.9
+    sr = 22050 if fast else 44100
+    y, sr = librosa.load(path, sr=sr, mono=True, duration=75 if fast else None)
+    peak = np.max(np.abs(y))
+    if peak > 0:
+        y = y / peak * 0.9
 
-        # Use middle 60% of track — skip intro/outro which confuse beat trackers
-        total = len(y)
+    total = len(y)
+    if fast:
+        mid = total // 2
+        half = int(30 * sr)
+        y_mid = y[max(0, mid - half): min(total, mid + half)]
+    else:
         start = int(total * 0.20)
         end   = int(total * 0.80)
         y_mid = y[start:end]
-        audio = y_mid.astype(np.float32)
+    audio = y_mid.astype(np.float32)
 
-        # ── BPM: multi-method voting ──
-
-        # ── BPM: multi-method voting ──
+    if fast and HAS_ESSENTIA:
+        bpm = round(float(es.PercivalBpmEstimator(sampleRate=sr)(audio)))
+        if bpm < 60 or bpm > 200:
+            onset_env = librosa.onset.onset_strength(y=y_mid, sr=sr)
+            bpm = round(float(np.atleast_1d(librosa.feature.tempo(onset_envelope=onset_env, sr=sr))[0]))
+        key_note, scale, strength = es.KeyExtractor(profileType='edma', sampleRate=sr)(audio)
+        strength = float(strength)
+    elif fast:
+        onset_env = librosa.onset.onset_strength(y=y_mid, sr=sr)
+        bpm = round(float(np.atleast_1d(librosa.feature.tempo(onset_envelope=onset_env, sr=sr))[0]))
+        chroma = librosa.feature.chroma_cqt(y=y_mid, sr=sr)
+        chroma_mean = chroma.mean(axis=1)
+        notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
+        major_profile = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
+        minor_profile = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
+        best_score, key_note, scale, strength = -1, 'C', 'major', 0.0
+        for i in range(12):
+            for prof, sc_name in ((major_profile, 'major'), (minor_profile, 'minor')):
+                s = float(np.corrcoef(np.roll(prof, i), chroma_mean)[0, 1])
+                if s > best_score:
+                    best_score, key_note, scale, strength = s, notes[i], sc_name, s
+    else:
         y_perc = librosa.effects.percussive(y_mid, margin=3.0)
         onset_env = librosa.onset.onset_strength(y=y_perc, sr=sr, aggregate=np.median)
         tempo_lr = librosa.feature.tempo(onset_envelope=onset_env, sr=sr)
@@ -410,8 +453,7 @@ def analyze_track():
             rhythm = es.RhythmExtractor2013(method='multifeature')
             bpm_e, _, _, _, bpm_candidates = rhythm(audio)
             bpm_e = float(bpm_e)
-            percival = es.PercivalBpmEstimator(sampleRate=44100)
-            bpm_p = float(percival(audio))
+            bpm_p = float(es.PercivalBpmEstimator(sampleRate=sr)(audio))
             candidates = [bpm_e, bpm_p, bpm_l]
             if bpm_candidates is not None and len(bpm_candidates) > 0:
                 candidates += [float(b) for b in bpm_candidates[:4]]
@@ -423,9 +465,7 @@ def analyze_track():
         expanded = []
         for b in candidates:
             if b > 0:
-                expanded.append(b)
-                expanded.append(b * 2)
-                expanded.append(b / 2)
+                expanded.extend([b, b * 2, b / 2])
         expanded = [b for b in expanded if 60 <= b <= 200]
 
         def score(bpm_val):
@@ -438,64 +478,141 @@ def analyze_track():
         best_bpm = min(candidates_final, key=lambda b: abs(b - raw_ref))
         bpm = round(best_bpm)
 
-        # ── Key via multi-profile voting ──
         if HAS_ESSENTIA:
-            key_profiles = ['temperley', 'krumhansl', 'edma', 'bgate']
             key_results = []
-            for profile in key_profiles:
-                ke = es.KeyExtractor(profileType=profile, sampleRate=44100)
-                kn, sc, st = ke(audio)
+            for profile in ['temperley', 'krumhansl', 'edma', 'bgate']:
+                kn, sc, st = es.KeyExtractor(profileType=profile, sampleRate=sr)(audio)
                 key_results.append((kn, sc, float(st)))
-            y_harm = librosa.effects.harmonic(y_mid, margin=4.0)
-            audio_harm = y_harm.astype(np.float32)
-            for profile in ['temperley', 'edma']:
-                ke = es.KeyExtractor(profileType=profile, sampleRate=44100)
-                kn, sc, st = ke(audio_harm)
+            y_harm = librosa.effects.harmonic(y_mid, margin=4.0).astype(np.float32)
+            for profile in ('temperley', 'edma'):
+                kn, sc, st = es.KeyExtractor(profileType=profile, sampleRate=sr)(y_harm)
                 key_results.append((kn, sc, float(st) * 1.2))
         else:
-            # librosa fallback: chroma-based key detection
             chroma = librosa.feature.chroma_cqt(y=y_mid, sr=sr)
             chroma_mean = chroma.mean(axis=1)
             notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
             major_profile = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
             minor_profile = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
-            best_score, key_results = -1, []
+            key_results = []
             for i in range(12):
-                maj = float(np.corrcoef(np.roll(major_profile, i), chroma_mean)[0,1])
-                mn  = float(np.corrcoef(np.roll(minor_profile, i), chroma_mean)[0,1])
+                maj = float(np.corrcoef(np.roll(major_profile, i), chroma_mean)[0, 1])
+                mn = float(np.corrcoef(np.roll(minor_profile, i), chroma_mean)[0, 1])
                 key_results.append((notes[i], 'major', max(0, maj)))
                 key_results.append((notes[i], 'minor', max(0, mn)))
 
-        # Vote: group by (note, scale), sum their strengths
-        from collections import defaultdict
         vote_scores = defaultdict(float)
         for kn, sc, st in key_results:
             vote_scores[(kn, sc)] += st
-
         best_key = max(vote_scores, key=vote_scores.__getitem__)
         key_note, scale = best_key
         strength = vote_scores[best_key] / len(key_results)
 
-        scale_ru = {'major': 'мажор', 'minor': 'минор'}.get(scale, scale)
-        key_str  = f'{key_note} {scale_ru}'
+    scale_ru = {'major': 'мажор', 'minor': 'минор'}.get(scale, scale)
+    key_str = f'{key_note} {scale_ru}'
+    rms = librosa.feature.rms(y=y_mid)[0]
+    energy_pct = min(100, int(np.percentile(rms, 95) * 2000))
 
-        # ── Energy ──
-        rms = librosa.feature.rms(y=y_mid)[0]
-        energy_pct = min(100, int(np.percentile(rms, 95) * 2000))
+    result = {
+        'bpm': round(bpm),
+        'key': key_str,
+        'key_note': key_note,
+        'mode': scale,
+        'key_strength': round(float(strength), 2),
+        'energy': energy_pct,
+        'camelot': _to_camelot(key_note, scale),
+    }
+    _cache_set(path, result)
+    return result
 
-        result = {
-            'bpm':          bpm,
-            'key':          key_str,
-            'key_note':     key_note,
-            'mode':         scale,
-            'key_strength': round(float(strength), 2),
-            'energy':       energy_pct,
-            'camelot':      _to_camelot(key_note, scale),
-        }
-        _cache_set(path, result)
+
+@flask_app.route('/api/analyze')
+def analyze_track():
+    path = request.args.get('path')
+    if not path or not os.path.exists(path):
+        return jsonify({'error': 'Файл не найден'}), 404
+    cached = _cache_get(path)
+    if cached:
+        result = {k: v for k, v in cached.items() if not k.startswith('_')}
+        result['cached'] = True
+        return jsonify(result)
+    fast = request.args.get('fast', '0') in ('1', 'true', 'yes')
+    try:
+        result = _analyze_path(path, fast=fast)
         return jsonify(result)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@flask_app.route('/api/analyze_cached', methods=['POST'])
+def analyze_cached_batch():
+    """Вернуть уже закэшированный анализ для списка путей (без пересчёта)."""
+    data = request.get_json(silent=True) or {}
+    paths = data.get('paths') or []
+    out = {}
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        cached = _cache_get(path)
+        if cached:
+            out[path] = {k: v for k, v in cached.items() if not k.startswith('_')}
+    return jsonify(out)
+
+
+@flask_app.route('/api/hot_cues')
+def api_hot_cues():
+    path = request.args.get('path')
+    if not path or not os.path.exists(path):
+        return jsonify({'error': 'Файл не найден'}), 404
+    try:
+        data = detect_hot_cues(path)
+        cached = _cache_get(path)
+        if cached and cached.get('bpm'):
+            data['bpm'] = cached['bpm']
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@flask_app.route('/api/compatible')
+def api_compatible():
+    path = request.args.get('path')
+    if not path or not os.path.exists(path):
+        return jsonify({'error': 'Файл не найден'}), 404
+
+    root = request.args.get('root') or os.path.dirname(path)
+    try:
+        bpm_tol = float(request.args.get('bpm_pct', 6))
+    except ValueError:
+        bpm_tol = 6.0
+
+    try:
+        ref = _analyze_path(path, fast=True)
+        ref['path'] = path
+        ref['name'] = os.path.basename(path)
+        try:
+            scan_limit = min(80, int(request.args.get('limit', 50)))
+        except ValueError:
+            scan_limit = 50
+        tracks = scan_audio_files_flat(root, limit=scan_limit)
+
+        def analyze_fn(p):
+            try:
+                return _analyze_path(p, fast=True)
+            except Exception:
+                return None
+
+        out = filter_compatible_tracks(
+            ref, tracks, analyze_fn,
+            bpm_tolerance_pct=bpm_tol,
+            limit=80,
+        )
+        out['camelot_wheel'] = CAMELOT_ORDER
+        out['reference_camelot'] = ref.get('camelot', '?')
+        out['scan_note'] = f'Проверено {out["scanned"]} треков в папке (без подпапок)'
+        return jsonify(out)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 
 @flask_app.route('/api/stems_list')
 def stems_list():

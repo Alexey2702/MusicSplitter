@@ -5,6 +5,9 @@ import {
   getIsPlaying, getCurrentStemPath, getAudioBuffer, getElapsed, getAnalyser,
   onTick, offTick, onStop, offStop, onLoad, offLoad,
 } from './player.js';
+import {
+  loadHotCuesForTrack, clearHotCuesUI, initHotCuesUI,
+} from './hotCues.js';
 
 // ── DOM ──
 const tvTitle      = document.getElementById('tvTitle');
@@ -59,7 +62,7 @@ document.getElementById('playerBarKey')?.addEventListener('click', () => {
 });
 
 // ── Key display toggle (click to switch between key name and Camelot) ──
-document.getElementById('tvKeyVal').addEventListener('click', () => {
+document.getElementById('tvKeyVal')?.addEventListener('click', () => {
   const el = document.getElementById('tvKeyVal');
   if (!el.dataset.key) return;
   const next = el.dataset.keyView === 'camelot' ? 'key' : 'camelot';
@@ -99,6 +102,7 @@ onLoad((buffer, path) => {
   tvDuration.textContent = formatTime(buffer.duration);
   _drawTvWaveform(buffer);
   _fillInfo(file.path, file.name, file.size, buffer);
+  loadHotCuesForTrack(file.path, buffer.duration);
   _startEq();
 });
 
@@ -132,6 +136,7 @@ export function openTrackView(file) {
   }
 
   _runAnalysis(file.path);
+  loadHotCuesForTrack(file.path, null);
 
   // Header actions
   tvActSend.onclick   = () => _goSplitter(file.path);
@@ -144,6 +149,12 @@ export function openTrackView(file) {
   document.getElementById('tvActCopyB').onclick   = () => {
     navigator.clipboard.writeText(file.path);
     _flash(document.getElementById('tvActCopyB').querySelector('.tv-act-title'), '✓ Скопировано');
+  };
+  document.getElementById('tvActCompat').onclick = () => {
+    import('./compatible.js').then(c => {
+      c.addTracks([{ path: file.path, name: file.name }]);
+      import('./nav.js').then(n => n.showPanel('compatible'));
+    });
   };
 }
 
@@ -365,6 +376,7 @@ async function _runAnalysis(path) {
 
 // ── Called by nav.js when panel becomes visible ──
 export function onTrackViewShow() {
+  initHotCuesUI();
   _syncUI();
   const buf = getAudioBuffer();
   if (buf && getCurrentStemPath() === tvCurrentPath) {

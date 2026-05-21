@@ -22,6 +22,9 @@ let _currentStemPath = null;
 let currentStemCard  = null;
 let isLoadingAudio   = false;
 let seekOffset       = 0;
+let playlistQueue    = [];
+let playlistIndex    = -1;
+let playlistActive   = false;
 
 const _tickCbs  = new Set();
 const _stopCbs  = new Set();
@@ -35,6 +38,8 @@ export function getAudioBuffer()     { return audioBuffer; }
 export function getSeekOffset()      { return seekOffset; }
 export function getElapsed()         { return mediaEl ? mediaEl.currentTime : 0; }
 export function getAnalyser()        { return analyserNode; }
+export function getPlaylist()        { return playlistQueue.slice(); }
+export function isPlaylistActive()   { return playlistActive; }
 
 export function onTick(cb)  { _tickCbs.add(cb); }
 export function offTick(cb) { _tickCbs.delete(cb); }
@@ -74,8 +79,11 @@ export async function loadAndPlay(path, name, card) {
   seekOffset       = 0;
 
   playerBar.classList.remove('hidden');
-  playerIcon.textContent      = stemIcons[name] || '🎵';
-  playerTrackName.textContent = name.replace(/\.[^.]+$/, '');
+  playerIcon.textContent = stemIcons[name] || '🎵';
+  const baseName = name.replace(/\.[^.]+$/, '');
+  playerTrackName.textContent = playlistActive && playlistQueue.length > 1
+    ? `${playlistIndex + 1}/${playlistQueue.length} · ${baseName}`
+    : baseName;
   playerCurrent.textContent   = '0:00';
   playerDuration.textContent  = '...';
   _setPlayBtn(true);
@@ -96,6 +104,15 @@ export async function loadAndPlay(path, name, card) {
   mediaSource.connect(gainNode);
   gainNode.connect(analyserNode);
 
+  mediaEl.addEventListener('error', () => {
+    if (_currentStemPath !== path) return;
+    isLoadingAudio = false;
+    isPlaying = false;
+    _setPlayBtn(false);
+    playerTrackName.textContent = baseName + ' (не удалось загрузить)';
+    console.error('Audio stream error:', path);
+  }, { once: true });
+
   mediaEl.addEventListener('loadedmetadata', () => {
     if (_currentStemPath !== path) return;
     playerDuration.textContent = formatTime(mediaEl.duration);
@@ -103,6 +120,13 @@ export async function loadAndPlay(path, name, card) {
   }, { once: true });
 
   mediaEl.addEventListener('ended', () => {
+    if (playlistActive && playlistIndex < playlistQueue.length - 1) {
+      playlistIndex += 1;
+      const next = playlistQueue[playlistIndex];
+      loadAndPlay(next.path, next.name, null);
+      return;
+    }
+    playlistActive = false;
     isPlaying = false;
     seekOffset = 0;
     _setPlayBtn(false);
@@ -112,7 +136,12 @@ export async function loadAndPlay(path, name, card) {
     _stopCbs.forEach(cb => cb());
   });
 
-  await mediaEl.play().catch(e => console.error('play error', e));
+  _fetchAnalysisForBar(path);
+
+  await mediaEl.play().catch(e => {
+    console.error('play error', e);
+    playerTrackName.textContent = baseName + ' (ошибка воспроизведения)';
+  });
   isPlaying = true;
   _tick();
 
@@ -179,12 +208,34 @@ export async function resumeAudio() {
 
 export function stopAudio() {
   _killMedia();
+  playlistActive = false;
   seekOffset = 0;
   isLoadingAudio = false;
   progressLine.style.width  = '0%';
   playerCurrent.textContent = '0:00';
   _setPlayBtn(false);
   _stopCbs.forEach(cb => cb());
+}
+
+export function setPlaylist(tracks, autoPlay = false) {
+  playlistQueue  = (tracks || []).map(t => ({ path: t.path, name: t.name }));
+  playlistIndex  = -1;
+  playlistActive = playlistQueue.length > 0;
+  if (autoPlay && playlistQueue.length) playPlaylistFrom(0);
+}
+
+export function clearPlaylist() {
+  playlistQueue  = [];
+  playlistIndex  = -1;
+  playlistActive = false;
+}
+
+export function playPlaylistFrom(index = 0) {
+  if (!playlistQueue.length) return;
+  playlistActive = true;
+  playlistIndex  = Math.max(0, Math.min(index, playlistQueue.length - 1));
+  const t = playlistQueue[playlistIndex];
+  loadAndPlay(t.path, t.name, null);
 }
 
 function _drawWaveform(buffer) {
@@ -251,20 +302,21 @@ document.getElementById('btnOpenTrackView').addEventListener('click', () => {
   });
 });
 
-// ── Auto-analyze on any new track load → push BPM/key to bottom bar ──
-let _lastAnalyzedPath = null;
-onLoad((buffer, path) => {
-  if (path === _lastAnalyzedPath) return;
-  _lastAnalyzedPath = path;
+// ── BPM/key в нижней панели (быстрый анализ, один раз на трек) ──
+const _barAnalysisDone = new Set();
+
+function _fetchAnalysisForBar(path) {
+  if (_barAnalysisDone.has(path)) return;
+  _barAnalysisDone.add(path);
   import('./trackView.js').then(m => m.pushAnalysisToBar(null));
-  fetch('/api/analyze?path=' + encodeURIComponent(path))
+  fetch('/api/analyze?path=' + encodeURIComponent(path) + '&fast=1')
     .then(r => r.json())
     .then(data => {
-      if (path !== _currentStemPath) return;
+      if (path !== _currentStemPath || data.error) return;
       import('./trackView.js').then(m => m.pushAnalysisToBar(data));
     })
     .catch(() => {});
-});
+}
 
 volumeSlider.addEventListener('input', () => {
   const v = parseFloat(volumeSlider.value);

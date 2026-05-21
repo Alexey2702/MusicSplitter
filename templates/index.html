@@ -56,6 +56,20 @@
           <div class="mcb-desc">Определяй темп и тональность треков автоматически</div>
           <div class="mcb-arrow">→</div>
         </div>
+        <div class="mode-card-big" data-mode="hotcues">
+          <div class="mcb-glow" style="--c:#f472b6"></div>
+          <div class="mcb-icon">🔖</div>
+          <div class="mcb-title">Hot Cues</div>
+          <div class="mcb-desc">Автоматические метки по downbeat и секциям — с ручной правкой</div>
+          <div class="mcb-arrow">→</div>
+        </div>
+        <div class="mode-card-big" data-mode="compatible">
+          <div class="mcb-glow" style="--c:#38bdf8"></div>
+          <div class="mcb-icon">🎯</div>
+          <div class="mcb-title">Совместимые треки</div>
+          <div class="mcb-desc">Выберите треки — проверка совместимости между ними (Camelot + BPM)</div>
+          <div class="mcb-arrow">→</div>
+        </div>
       </div>
     </div>
 
@@ -70,6 +84,16 @@
           <div class="breadcrumb" id="fsBreadcrumb"></div>
           <button class="btn btn-secondary btn-sm" id="fsMkdir">+ Папка</button>
         </div>
+      </div>
+      <div class="fs-selection-bar" id="fsSelectionBar">
+        <label class="fs-select-all-label">
+          <input type="checkbox" id="fsSelectAll" title="Все треки в папке"/>
+          <span>Все</span>
+        </label>
+        <span class="fs-selected-count" id="fsSelectedCount">0 выбрано</span>
+          <button class="btn btn-primary btn-sm" id="fsAnalyzeSelected" disabled>♩ Анализировать выбранные</button>
+          <button class="btn btn-secondary btn-sm" id="fsCompatSelected" disabled>🎯 Совместимость</button>
+          <span class="fs-analyze-progress" id="fsAnalyzeProgress"></span>
       </div>
       <div class="fs-list" id="fsList"></div>
     </div>
@@ -165,6 +189,7 @@
       <!-- Big waveform -->
       <div class="tv-wave-wrap">
         <canvas class="tv-wave-canvas" id="tvWaveCanvas"></canvas>
+        <div class="tv-markers-layer" id="tvMarkersLayer"></div>
         <div class="tv-wave-progress" id="tvProgress"></div>
         <div class="tv-time-row">
           <span id="tvCurrent">0:00</span>
@@ -261,6 +286,105 @@
                   <div class="tv-act-sub">В буфер обмена</div>
                 </div>
               </button>
+              <button class="tv-action-btn" id="tvActCompat">
+                <span class="tv-act-icon">🎯</span>
+                <div>
+                  <div class="tv-act-title">Совместимые треки</div>
+                  <div class="tv-act-sub">Camelot + BPM</div>
+                </div>
+              </button>
+            </div>
+          </div>
+          <div class="tv-hotcues-block">
+            <div class="tv-block-title">Hot Cues</div>
+            <div class="tv-hotcues-toolbar">
+              <button class="btn btn-primary btn-sm" id="tvHotCuesAuto">Расставить автоматически</button>
+              <button class="btn btn-secondary btn-sm" id="tvHotCuesAdd">+ Cue</button>
+              <button class="btn btn-ghost btn-sm" id="tvHotCuesClear">Сбросить</button>
+            </div>
+            <div class="tv-hotcues-loading hidden" id="tvHotCuesLoading">
+              <div class="tv-spinner"></div><span>Определяем downbeats и секции...</span>
+            </div>
+            <div class="tv-hotcues-error hidden" id="tvHotCuesError"></div>
+            <div class="tv-hotcues-list" id="tvHotCuesList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hot Cues intro panel -->
+    <div class="panel hidden" id="panel-hotcues">
+      <div class="panel-header">
+        <button class="back-btn" id="backFromHotcues">← Назад</button>
+        <h2 class="panel-title">🔖 Hot Cues</h2>
+      </div>
+      <div class="feature-intro">
+        <p>Откройте трек из раздела «Файлы», затем нажмите <strong>Расставить автоматически</strong> в Track View.</p>
+        <p class="feature-intro-sub">Метки ставятся по downbeat и структурным секциям (Intro, Drop, Break…). После — редактируйте время и подписи вручную.</p>
+        <button class="btn btn-primary" id="hotcuesGoFiles">Открыть файлы</button>
+      </div>
+    </div>
+
+    <!-- Compatible tracks panel -->
+    <div class="panel hidden" id="panel-compatible">
+      <div class="panel-header">
+        <button class="back-btn" id="backFromCompatible">← Назад</button>
+        <h2 class="panel-title">🎯 Совместимые треки</h2>
+      </div>
+      <div class="compat-layout">
+        <div class="compat-sidebar">
+          <div class="card compat-pool-card">
+            <label class="label">Выбранные треки</label>
+            <p class="compat-hint">Добавьте минимум 2 трека для проверки совместимости между ними</p>
+            <div class="compat-pool" id="compatPool">
+              <p class="compat-pool-empty" id="compatPoolEmpty">Список пуст — добавьте треки</p>
+            </div>
+            <div class="compat-add-btns">
+              <button class="btn btn-secondary btn-sm" id="compatFromFiles">📁 Из «Файлов»</button>
+              <button class="btn btn-secondary btn-sm" id="compatAddFile">+ Файл</button>
+              <button class="btn btn-secondary btn-sm" id="compatAddFolder">+ Папка</button>
+              <button class="btn btn-ghost btn-sm" id="compatClear">Очистить</button>
+            </div>
+          </div>
+          <div class="card">
+            <label class="label">Допуск BPM: <span id="compatBpmPctVal">6</span>%</label>
+            <input type="range" id="compatBpmPct" min="2" max="15" value="6" step="1"/>
+          </div>
+          <div class="card hidden" id="compatStartCard">
+            <label class="label">Первый трек в плейлисте</label>
+            <select class="input compat-start-select" id="compatStartSelect"></select>
+            <p class="compat-hint">Или нажмите ★ у трека в списке выше</p>
+          </div>
+          <button class="btn btn-primary btn-large" id="compatSearch">Проверить совместимость</button>
+          <button class="btn btn-secondary btn-large hidden" id="compatBuildPlaylist">📋 Составить плейлист</button>
+          <p class="compat-status" id="compatStatus">Добавьте треки и нажмите «Проверить»</p>
+        </div>
+        <div class="compat-main">
+          <div class="compat-wheel-wrap">
+            <div class="compat-wheel-title">Колесо Camelot (ваши треки)</div>
+            <div class="compat-wheel" id="compatWheel"></div>
+            <div class="compat-wheel-legend">
+              <span><i class="cw-legend active"></i> есть в подборке</span>
+              <span><i class="cw-legend compat"></i> гармонично</span>
+            </div>
+          </div>
+          <div class="compat-list-wrap">
+            <div class="compat-list-title">Совместимость между треками</div>
+            <div id="compatSummary" class="compat-summary hidden"></div>
+            <div class="compat-matrix-wrap hidden" id="compatMatrixWrap">
+              <table class="compat-matrix" id="compatMatrix"></table>
+            </div>
+            <div class="compat-pairs-list" id="compatPairsList"></div>
+            <div class="compat-playlist-wrap hidden" id="compatPlaylistWrap">
+              <div class="compat-playlist-header">
+                <div class="compat-list-title">Плейлист для микса</div>
+                <div class="compat-playlist-actions">
+                  <button class="btn btn-primary btn-sm" id="compatPlayPlaylist">▶ Играть</button>
+                  <button class="btn btn-secondary btn-sm" id="compatExportM3u">💾 M3U</button>
+                </div>
+              </div>
+              <p class="compat-playlist-note" id="compatPlaylistNote"></p>
+              <ol class="compat-playlist" id="compatPlaylist"></ol>
             </div>
           </div>
         </div>
@@ -372,6 +496,6 @@
   <button class="ctx-item ctx-danger" id="ctxDelete">🗑 Удалить</button>
 </div>
 
-<script type="module" src="/static/js/app.js"></script>
+<script type="module" src="/static/js/app.js?v=5"></script>
 </body>
 </html>
