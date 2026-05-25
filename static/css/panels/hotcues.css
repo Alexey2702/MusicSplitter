@@ -1,0 +1,8 @@
+/* Интро-панели (Hot Cues и др.) */
+.feature-intro {
+  max-width: 520px;
+  margin: 40px auto;
+  text-align: center;
+  line-height: 1.6;
+}
+.feature-intro-sub { color: var(--text2); font-size: 14px; margin: 16px 0 24px; }

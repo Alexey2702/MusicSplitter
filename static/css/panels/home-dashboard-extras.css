@@ -1,0 +1,84 @@
+/* Дашборд: продолжить + BPM */
+.dash-continue {
+  margin-bottom: 0;
+}
+.dash-continue-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+.dash-continue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border2);
+  background: var(--bg3);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+  font: inherit;
+  color: inherit;
+}
+.dash-continue-card:hover {
+  border-color: var(--accent);
+  background: var(--bg4);
+}
+.dcc-name {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dcc-meta {
+  font-size: 11px;
+  color: var(--text3);
+}
+.dcc-when {
+  font-size: 10px;
+  color: var(--text3);
+}
+.dash-actions-row .dash-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dash-bpm-head {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text2);
+  margin: 14px 0 8px;
+  letter-spacing: 0.02em;
+}
+.dash-bpm-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dash-bpm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--text3);
+}
+.dash-bpm-row span:first-child {
+  flex: 0 0 72px;
+}
+.dash-bpm-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg4);
+  overflow: hidden;
+}
+.dash-bpm-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  max-width: 100%;
+}
+

@@ -51,6 +51,7 @@ export async function autoPlaceHotCues(path) {
     duration = data.duration || duration;
     saveMarkersLocal(path, markers);
     _render();
+    import('./dashboardActivity.js').then(m => m.logDashboardActivity(path, 'hotcues'));
     return markers;
   } catch (e) {
     if (errEl) {

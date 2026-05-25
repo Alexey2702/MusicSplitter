@@ -1,0 +1,146 @@
+    <!-- Home screen (дашборд) -->
+    <div class="home" id="homeScreen">
+      <div class="home-bg-glow" id="homeBgGlow" aria-hidden="true"></div>
+
+      <section class="home-hero">
+        <div class="home-greeting-block">
+          <h1 class="home-title" id="homeGreeting">Привет, музыкант 👋</h1>
+          <p class="home-sub" id="homeSubline">Выбери инструмент или продолжи с недавних треков</p>
+        </div>
+        <p class="home-quick-label">Быстрый старт</p>
+        <div class="home-mode-tiles">
+          <button type="button" class="home-mode-tile" data-mode="files" style="--tile:#7c5cfc" title="Просматривай и воспроизводи треки прямо из файловой системы">
+            <span class="hmt-glow"></span>
+            <span class="hmt-icon">📁</span>
+            <span class="hmt-title">Файлы</span>
+            <span class="hmt-desc" data-short="Обзор и воспроизведение" data-long="Просматривай и воспроизводи треки прямо из файловой системы">Обзор и воспроизведение</span>
+          </button>
+          <button type="button" class="home-mode-tile" data-mode="stems" style="--tile:#22d3a0" title="Разделяй треки на вокал, бас, барабаны и инструменталы">
+            <span class="hmt-glow"></span>
+            <span class="hmt-icon">⚡</span>
+            <span class="hmt-title">Stem Splitter</span>
+            <span class="hmt-desc" data-short="Вокал / барабаны / бас" data-long="Разделяй треки на вокал, бас, барабаны и инструменталы">Вокал / барабаны / бас</span>
+          </button>
+          <button type="button" class="home-mode-tile" data-mode="bpm" style="--tile:#fbbf24" title="Определяй темп и тональность треков автоматически">
+            <span class="hmt-glow"></span>
+            <span class="hmt-icon">♩</span>
+            <span class="hmt-title">BPM &amp; Key</span>
+            <span class="hmt-desc" data-short="Темп и тональность" data-long="Определяй темп и тональность треков автоматически">Темп и тональность</span>
+          </button>
+          <button type="button" class="home-mode-tile" data-mode="hotcues" style="--tile:#f472b6" title="Автоматические метки по downbeat и секциям — с ручной правкой">
+            <span class="hmt-glow"></span>
+            <span class="hmt-icon">🔖</span>
+            <span class="hmt-title">Hot Cues</span>
+            <span class="hmt-desc" data-short="Метки по downbeat" data-long="Автоматические метки по downbeat и секциям — с ручной правкой">Метки по downbeat</span>
+          </button>
+          <button type="button" class="home-mode-tile" data-mode="compatible" style="--tile:#38bdf8" title="Проверка совместимости между выбранными треками (Camelot + BPM)">
+            <span class="hmt-glow"></span>
+            <span class="hmt-icon">🎯</span>
+            <span class="hmt-title">Совместимые</span>
+            <span class="hmt-desc" data-short="Camelot + BPM" data-long="Проверка совместимости между выбранными треками">Camelot + BPM</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="home-dash">
+        <div class="home-dash-main">
+          <section class="card-dash dash-continue" id="dashContinueSection">
+            <div class="dash-section-head">
+              <h2 class="dash-h2">Продолжить</h2>
+              <span class="dash-muted">Последние треки из кэша</span>
+            </div>
+            <div class="dash-continue-cards" id="dashContinueCards"></div>
+          </section>
+          <section class="card-dash dash-actions-row" id="dashActionsRow">
+            <div class="dash-section-head">
+              <h2 class="dash-h2">Быстрые действия</h2>
+            </div>
+            <div class="dash-actions-buttons">
+              <button type="button" class="btn btn-secondary" id="dashActImport">📂 Импорт папки</button>
+              <button type="button" class="btn btn-primary" id="dashActCompat">🎯 Совместимые / микс</button>
+              <button type="button" class="btn btn-secondary" id="dashActFiles">📁 Файлы</button>
+            </div>
+          </section>
+          <div class="dash-drop card-dash" id="homeDropZone">
+            <div class="dash-drop-inner">
+              <span class="dash-drop-icon">⬇</span>
+              <div class="dash-drop-text">
+                <strong>Перетащите аудио сюда</strong>
+                <span class="dash-drop-sub">Быстрый старт: Stem Splitter или просмотр трека</span>
+              </div>
+            </div>
+            <div class="dash-drop-overlay hidden" id="homeDropOverlay">
+              <span class="dash-drop-hint">Отпустите файл</span>
+              <div class="dash-drop-actions">
+                <span class="dash-drop-chip" data-home-drop="stems" title="Открыть в Stem Splitter">⚡ Stems</span>
+                <span class="dash-drop-chip" data-home-drop="track" title="Открыть в просмотре трека">↗ Трек</span>
+              </div>
+            </div>
+          </div>
+
+          <section class="card-dash dash-recent">
+            <div class="dash-section-head">
+              <h2 class="dash-h2">Последние файлы</h2>
+              <span class="dash-muted" id="dashRecentHint">из кэша анализа и недавней активности</span>
+            </div>
+            <div class="dash-table-wrap">
+              <table class="dash-table" id="dashRecentTable">
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>Трек</th>
+                    <th>BPM</th>
+                    <th>Key</th>
+                    <th>Когда</th>
+                  </tr>
+                </thead>
+                <tbody id="dashRecentBody">
+                  <tr class="dash-empty-row"><td colspan="5">Загрузка…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card-dash dash-smart hidden" id="dashSmartSection">
+            <div class="dash-section-head">
+              <h2 class="dash-h2">Умная пара</h2>
+              <span class="dash-muted">Camelot + близкий BPM</span>
+            </div>
+            <p class="dash-smart-text" id="dashSmartText"></p>
+            <div class="dash-smart-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="dashSmartCompat">🎯 В совместимые</button>
+            </div>
+          </section>
+        </div>
+
+        <aside class="home-dash-side">
+          <section class="card-dash dash-side-stats">
+            <h2 class="dash-h2">Медиатека в цифрах</h2>
+            <div class="dash-stat-grid">
+              <div class="dash-stat-cell">
+                <span class="dash-stat-val" id="dashStatTotal">0</span>
+                <span class="dash-stat-label">проанализировано</span>
+              </div>
+              <div class="dash-stat-cell">
+                <span class="dash-stat-val" id="dashStatBpm">—</span>
+                <span class="dash-stat-label">средний BPM</span>
+              </div>
+            </div>
+            <div class="dash-camelot-head">Распределение Camelot</div>
+            <div class="dash-camelot-wheel" id="dashCamelotWheel"></div>
+            <div class="dash-bpm-head">Распределение BPM</div>
+            <div class="dash-bpm-bars" id="dashBpmWidget" aria-label="Гистограмма BPM"></div>
+          </section>
+          <button type="button" class="btn btn-secondary btn-large dash-import-btn" id="dashImportFolder">📂 Импортировать папку</button>
+          <section class="card-dash dash-tip-card">
+            <div class="dash-tip-label">Совет</div>
+            <p class="dash-tip-text" id="dashTipText"></p>
+          </section>
+        </aside>
+      </div>
+
+      <footer class="home-footer">
+        <span id="dashFooterLeft">Кэш анализа: —</span>
+        <span id="dashFooterRight">MusicAI</span>
+      </footer>
+    </div>

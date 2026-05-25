@@ -1,0 +1,116 @@
+/* Стили нижнего плеера (переменные — из static/css/base.css :root) */
+.player-bar {
+  --bg-player: rgba(13, 13, 23, 0.95);
+  --border-light: var(--border2);
+  --text-dim: var(--text2);
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  height: var(--player-h);
+  background: var(--bg-player);
+  backdrop-filter: blur(20px);
+  border-top: 1px solid var(--border-light);
+  display: grid;
+  grid-template-columns: 300px 1fr 300px; /* Четкое деление на зоны */
+  align-items: center;
+  padding: 0 24px;
+  z-index: 1000;
+  transition: transform 0.3s ease;
+}
+
+/* --- Левая часть --- */
+.player-left { display: flex; align-items: center; gap: 16px; overflow: hidden; }
+
+.track-cover {
+  width: 52px; height: 52px;
+  background: #1e1e30;
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-light);
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+.track-meta { display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+
+.track-title-row { display: flex; align-items: center; gap: 8px; }
+
+.player-track-name {
+  font-size: 14px; font-weight: 600; color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.player-info-row {
+  display: flex; align-items: center; gap: 12px;
+  font-size: 11px; color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace; /* Моноширинный шрифт для цифр */
+}
+
+.player-badges { display: flex; gap: 6px; }
+
+.badge {
+  padding: 2px 6px; border-radius: 4px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border-light);
+  color: #fff; font-weight: 700;
+}
+.badge-key { color: #a78bfa; border-color: rgba(167, 139, 250, 0.3); }
+
+/* --- Центр --- */
+.player-center { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+.player-controls { display: flex; align-items: center; gap: 16px; }
+
+.ctrl-btn {
+  background: none; border: none; color: #fff; cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex; align-items: center; justify-content: center;
+}
+
+.player-controls .btn-secondary { color: var(--text-dim); font-size: 18px; opacity: 0.7; }
+.player-controls .btn-secondary:hover { opacity: 1; color: #fff; transform: scale(1.1); }
+
+.ctrl-play {
+  width: 44px; height: 44px;
+  background: #fff; color: #000;
+  border-radius: 50%; font-size: 16px;
+  box-shadow: 0 0 20px rgba(255,255,255,0.1);
+}
+.ctrl-play:hover { transform: scale(1.15); box-shadow: 0 0 25px rgba(255,255,255,0.2); }
+
+.waveform-container { width: 100%; max-width: 600px; padding: 0 10px; }
+
+.player-waveform-wrap {
+  height: 36px; width: 100%; position: relative;
+  background: rgba(255,255,255,0.03); border-radius: 4px; overflow: hidden;
+}
+
+.player-waveform { width: 100%; height: 100%; opacity: 0.6; }
+
+.player-progress-line {
+  position: absolute; top: 0; left: 0; height: 100%;
+  background: var(--accent);
+  mix-blend-mode: overlay; /* Волна под прогрессом будет подсвечиваться */
+  border-right: 2px solid #fff;
+  pointer-events: none;
+}
+
+/* --- Правая часть --- */
+.player-right { display: flex; align-items: center; justify-content: flex-end; gap: 20px; }
+
+.volume-control { display: flex; align-items: center; gap: 10px; }
+
+.volume-slider {
+  -webkit-appearance: none; width: 100px; height: 4px;
+  background: rgba(255,255,255,0.1); border-radius: 2px;
+}
+
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px;
+  background: #fff; border-radius: 50%; cursor: pointer;
+  box-shadow: 0 0 10px rgba(0,0,0,0.5);
+}
+
+.btn-icon-only {
+  background: none; border: none; color: var(--text-dim);
+  font-size: 20px; cursor: pointer;
+}

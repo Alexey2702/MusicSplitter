@@ -1,0 +1,144 @@
+    <!-- Track View panel -->
+    <div class="panel hidden" id="panel-track">
+      <header class="tv-header">
+        <div class="tv-header-main">
+          <button type="button" class="back-btn" id="backFromTrack">← Назад</button>
+          <div class="tv-title-stack">
+            <h2 class="tv-title" id="tvTitle">Трек</h2>
+            <p class="tv-meta" id="tvMeta" title=""></p>
+          </div>
+        </div>
+        <div class="tv-header-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="tvActSend">⚡ Stem</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="tvActFinder">📂 Finder</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="tvActCopy">📋 Путь</button>
+        </div>
+      </header>
+
+      <section class="tv-player-card" aria-label="Воспроизведение">
+        <div class="tv-wave-wrap">
+          <canvas class="tv-wave-canvas" id="tvWaveCanvas"></canvas>
+          <div class="tv-markers-layer" id="tvMarkersLayer"></div>
+          <div class="tv-wave-progress" id="tvProgress"></div>
+          <div class="tv-time-row">
+            <span id="tvCurrent">0:00</span>
+            <span id="tvDuration">0:00</span>
+          </div>
+        </div>
+        <div class="tv-controls">
+          <button type="button" class="tv-ctrl-btn" id="tvBtnBack10" title="-10с">«10</button>
+          <button type="button" class="tv-ctrl-btn tv-ctrl-stop" id="tvBtnStop" title="Стоп">⏹</button>
+          <button type="button" class="tv-ctrl-btn tv-ctrl-play" id="tvBtnPlay" title="Play">▶</button>
+          <button type="button" class="tv-ctrl-btn" id="tvBtnFwd10" title="+10с">10»</button>
+          <div class="tv-volume-wrap">
+            <span class="tv-vol-icon" aria-hidden="true">🔊</span>
+            <input type="range" class="volume-slider" id="tvVolume" min="0" max="1" step="0.01" value="1" aria-label="Громкость трека"/>
+            <span class="tv-vol-val" id="tvVolumeVal">100%</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="tv-bottom">
+        <div class="tv-col tv-col--spectrum">
+          <div class="tv-eq-block">
+            <div class="tv-block-title">Частотный спектр</div>
+            <div class="tv-eq-wrap">
+              <canvas class="tv-eq-canvas" id="tvEqCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+        <div class="tv-col tv-col--info">
+          <div class="tv-info-block">
+            <div class="tv-block-title">Информация</div>
+            <div class="tv-info-grid" id="tvInfoGrid"></div>
+          </div>
+          <div class="tv-hotcues-block">
+            <div class="tv-block-title">Hot Cues</div>
+            <div class="tv-hotcues-toolbar">
+              <button type="button" class="btn btn-primary btn-sm" id="tvHotCuesAuto">Расставить автоматически</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="tvHotCuesAdd">+ Cue</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="tvHotCuesClear">Сбросить</button>
+            </div>
+            <div class="tv-hotcues-loading hidden" id="tvHotCuesLoading">
+              <div class="tv-spinner"></div><span>Определяем downbeats и секции...</span>
+            </div>
+            <div class="tv-hotcues-error hidden" id="tvHotCuesError"></div>
+            <div class="tv-hotcues-list" id="tvHotCuesList"></div>
+          </div>
+        </div>
+        <aside class="tv-col tv-col--sidebar">
+          <div class="tv-analysis-block" id="tvAnalysisBlock">
+            <div class="tv-block-title">Анализ</div>
+            <div class="tv-analysis-loading" id="tvAnalysisLoading">
+              <div class="tv-spinner"></div>
+              <span>Анализируем...</span>
+            </div>
+            <div class="tv-analysis-results hidden" id="tvAnalysisResults">
+              <div class="tv-stat-col">
+                <div class="tv-stat-row-item">
+                  <div class="tv-stat-row-label">BPM</div>
+                  <div class="tv-stat-row-value" id="tvBpmVal">—</div>
+                </div>
+                <div class="tv-stat-divider"></div>
+                <div class="tv-stat-row-item">
+                  <div class="tv-stat-row-label">Тональность</div>
+                  <div class="tv-stat-row-value tv-stat-key" id="tvKeyVal">—</div>
+                </div>
+              </div>
+              <div class="tv-energy-row" style="margin-top:10px">
+                <div class="tv-energy-label">
+                  <span>Уверенность</span>
+                  <span id="tvKeyStrengthPct">—</span>
+                </div>
+                <div class="tv-energy-bar-wrap">
+                  <div class="tv-energy-bar" id="tvKeyStrengthBar" style="background:linear-gradient(90deg,var(--accent),var(--accent2))"></div>
+                </div>
+              </div>
+              <div class="tv-energy-row" style="margin-top:6px">
+                <div class="tv-energy-label">
+                  <span>Энергия</span>
+                  <span id="tvEnergyPct">—</span>
+                </div>
+                <div class="tv-energy-bar-wrap">
+                  <div class="tv-energy-bar" id="tvEnergyBar"></div>
+                </div>
+              </div>
+            </div>
+            <div class="tv-analysis-error hidden" id="tvAnalysisError">⚠️ Ошибка анализа</div>
+          </div>
+          <div class="tv-actions-block">
+            <div class="tv-block-title">Действия</div>
+            <div class="tv-actions-list">
+              <button type="button" class="tv-action-btn" id="tvActStem">
+                <span class="tv-act-icon">⚡</span>
+                <div>
+                  <div class="tv-act-title">Stem Splitter</div>
+                  <div class="tv-act-sub">Разделить на дорожки</div>
+                </div>
+              </button>
+              <button type="button" class="tv-action-btn" id="tvActFinderB">
+                <span class="tv-act-icon">📂</span>
+                <div>
+                  <div class="tv-act-title">Открыть в Finder</div>
+                  <div class="tv-act-sub">Показать файл</div>
+                </div>
+              </button>
+              <button type="button" class="tv-action-btn" id="tvActCopyB">
+                <span class="tv-act-icon">📋</span>
+                <div>
+                  <div class="tv-act-title">Скопировать путь</div>
+                  <div class="tv-act-sub">В буфер обмена</div>
+                </div>
+              </button>
+              <button type="button" class="tv-action-btn" id="tvActCompat">
+                <span class="tv-act-icon">🎯</span>
+                <div>
+                  <div class="tv-act-title">Совместимые треки</div>
+                  <div class="tv-act-sub">Camelot + BPM</div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>

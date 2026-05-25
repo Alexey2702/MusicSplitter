@@ -1,6 +1,8 @@
 import webview
 import threading
-from flask import Flask, request, jsonify, send_from_directory
+import time
+import random
+from flask import Flask, request, jsonify, render_template
 import os
 import json
 
@@ -11,6 +13,7 @@ from music_analysis import (
     scan_audio_files_flat,
     filter_compatible_tracks,
     CAMELOT_ORDER,
+    compatible_camelot_codes,
 )
 import soundfile as sf
 import logging
@@ -35,7 +38,24 @@ import threading as _threading
 
 _CACHE_PATH = os.path.join(os.path.dirname(__file__), '.analysis_cache.json')
 _cache_lock = _threading.Lock()
+# librosa/numpy при параллельных вызовах из потоков Werkzeug на macOS могут дать SIGBUS
+_waveform_lock = _threading.Lock()
 _KEY_STRENGTH_THRESHOLD = 0.75  # re-analyze if confidence below this
+
+_DASH_ACTIVITY_PATH = os.path.join(os.path.dirname(__file__), '.dashboard_activity.json')
+_activity_lock = _threading.Lock()
+APP_VERSION = '1.0.0'
+# Версия статики (CSS/JS) для сброса кэша при изменениях в static/
+ASSET_VERSION = 24
+
+_DJ_TIPS = [
+    'Пробел в плеере — воспроизведение / пауза; удобно для быстрого превью трека.',
+    'Соседние коды Camelot (±1 по кругу) — классика гармоничных переходов.',
+    'Переключайте отображение тональности на нижней панели: Camelot ↔ название лада.',
+    'Для микса держите BPM соседних треков в пределах ~6% — так меньше «плывёт» ритм.',
+    'Hot Cues по downbeat — хорошая база; подправьте время вручную под свой стиль.',
+    'Длинные Intro/Outro удобнее стыковать: больше времени на EQ и фильтр.',
+]
 
 def _load_cache():
     try:
@@ -91,7 +111,7 @@ separation_state = {
 
 @flask_app.route('/')
 def index():
-    return send_from_directory('templates', 'index.html')
+    return render_template('index.html', asset_version=ASSET_VERSION)
 
 @flask_app.route('/favicon.ico')
 def favicon():
@@ -246,6 +266,38 @@ def fs_list():
     except PermissionError:
         return jsonify({'error': 'Нет доступа'}), 403
 
+
+@flask_app.route('/api/fs/quick_paths')
+def fs_quick_paths():
+    """Стандартные каталоги для боковой панели (рабочий стол, загрузки и т.д.)."""
+    home = os.path.expanduser('~')
+    return jsonify({
+        'home': home,
+        'desktop': os.path.join(home, 'Desktop'),
+        'downloads': os.path.join(home, 'Downloads'),
+        'music': os.path.join(home, 'Music'),
+        'documents': os.path.join(home, 'Documents'),
+    })
+
+
+@flask_app.route('/api/fs/volumes')
+def fs_volumes():
+    """Смонтированные тома (флешки, внешние диски) — macOS /Volumes."""
+    out = []
+    vol_root = '/Volumes'
+    if os.path.isdir(vol_root):
+        try:
+            for name in sorted(os.listdir(vol_root)):
+                if name.startswith('.'):
+                    continue
+                p = os.path.join(vol_root, name)
+                if os.path.isdir(p):
+                    out.append({'name': name, 'path': p})
+        except PermissionError:
+            pass
+    return jsonify({'entries': out})
+
+
 @flask_app.route('/api/fs/search')
 def fs_search():
     query = request.args.get('q', '').lower()
@@ -388,6 +440,48 @@ def _to_camelot(key_note, scale):
     lookup = raw + suffix
     return CAMELOT_MAP.get(lookup, '?')
 
+
+def _mood_tags(key_note, scale, energy_pct, bpm):
+    """Лёгкая эвристика настроения без ML (по энергии RMS, ладу, BPM)."""
+    tags = []
+    e = energy_pct if energy_pct is not None else 50
+    bp = float(bpm) if bpm else 120.0
+    if e >= 68:
+        tags.append('Intense')
+    elif e <= 26:
+        tags.append('Minimal')
+    else:
+        tags.append('Balanced')
+    if scale == 'minor':
+        tags.append('Dark' if bp > 124 else 'Melodic')
+    else:
+        tags.append('Bright')
+    if bp >= 138:
+        tags.append('Aggressive')
+    elif bp < 116:
+        tags.append('Laid-back')
+    return tags[:5]
+
+
+def _enrich_analysis_result(path, result):
+    """Дополняет кэшированные записи: длительность, шкала энергии, mood."""
+    import librosa
+    out = dict(result)
+    if not out.get('duration'):
+        try:
+            out['duration'] = float(librosa.get_duration(path=path))
+        except Exception:
+            out['duration'] = 0.0
+    e = out.get('energy')
+    if out.get('energy_level') is None and e is not None:
+        out['energy_level'] = max(1, min(10, int(round(float(e) / 10.0)) or 1))
+    if not out.get('mood_tags'):
+        kn = out.get('key_note', 'C')
+        sc = out.get('mode', 'major')
+        out['mood_tags'] = _mood_tags(kn, sc, e, out.get('bpm', 120))
+    return out
+
+
 def _analyze_path(path, fast=False):
     """Анализ BPM/Key; использует кэш. fast=True — ~3–5× быстрее (пакетный режим)."""
     import librosa
@@ -512,6 +606,14 @@ def _analyze_path(path, fast=False):
     rms = librosa.feature.rms(y=y_mid)[0]
     energy_pct = min(100, int(np.percentile(rms, 95) * 2000))
 
+    try:
+        duration_s = float(librosa.get_duration(path=path))
+    except Exception:
+        duration_s = 0.0
+
+    energy_level = max(1, min(10, int(round(energy_pct / 10.0)) or 1))
+    mood_tags = _mood_tags(key_note, scale, energy_pct, bpm)
+
     result = {
         'bpm': round(bpm),
         'key': key_str,
@@ -519,6 +621,9 @@ def _analyze_path(path, fast=False):
         'mode': scale,
         'key_strength': round(float(strength), 2),
         'energy': energy_pct,
+        'energy_level': energy_level,
+        'mood_tags': mood_tags,
+        'duration': duration_s,
         'camelot': _to_camelot(key_note, scale),
     }
     _cache_set(path, result)
@@ -534,11 +639,42 @@ def analyze_track():
     if cached:
         result = {k: v for k, v in cached.items() if not k.startswith('_')}
         result['cached'] = True
+        result = _enrich_analysis_result(path, result)
         return jsonify(result)
     fast = request.args.get('fast', '0') in ('1', 'true', 'yes')
     try:
         result = _analyze_path(path, fast=fast)
         return jsonify(result)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@flask_app.route('/api/waveform_peaks')
+def api_waveform_peaks():
+    """Облегчённая огибающая для превью (короткий фрагмент, один поток librosa)."""
+    path = request.args.get('path')
+    if not path or not os.path.exists(path):
+        return jsonify({'error': 'Файл не найден'}), 404
+    try:
+        n = int(request.args.get('n', 200))
+    except ValueError:
+        n = 200
+    n = max(48, min(512, n))
+    try:
+        import librosa
+        import numpy as np
+        with _waveform_lock:
+            # Короткий даунсэмпл — меньше памяти и времени; без второго прохода get_duration
+            y, sr = librosa.load(path, sr=8000, mono=True, duration=90)
+            hop = max(1, len(y) // n)
+            peaks = []
+            for i in range(n):
+                chunk = y[i * hop:(i + 1) * hop]
+                peaks.append(float(np.max(np.abs(chunk))) if len(chunk) else 0.0)
+            mx = max(peaks) or 1.0
+            peaks = [round(p / mx, 4) for p in peaks]
+            dur = float(len(y)) / float(sr) if sr else 0.0
+        return jsonify({'peaks': peaks, 'duration': dur, 'preview_sec': dur})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -554,7 +690,8 @@ def analyze_cached_batch():
             continue
         cached = _cache_get(path)
         if cached:
-            out[path] = {k: v for k, v in cached.items() if not k.startswith('_')}
+            entry = {k: v for k, v in cached.items() if not k.startswith('_')}
+            out[path] = _enrich_analysis_result(path, entry)
     return jsonify(out)
 
 
@@ -628,6 +765,245 @@ def stems_list():
 
     stems = [f for f in expected if os.path.exists(os.path.join(output_dir, f))]
     return jsonify({"stems": stems, "dir": output_dir})
+
+
+@flask_app.route('/api/download_file')
+def download_file():
+    """Скачивание одного файла как вложение (для дорожек стемов)."""
+    from flask import send_file
+    path = request.args.get('path')
+    if not path or not os.path.isfile(path):
+        return jsonify({'error': 'Файл не найден'}), 404
+    base = os.path.basename(path)
+    return send_file(path, as_attachment=True, download_name=base, conditional=True)
+
+
+@flask_app.route('/api/stems_zip')
+def stems_zip():
+    """ZIP всех stem-файлов в указанной папке (только ожидаемые имена)."""
+    import io
+    import zipfile
+    from flask import send_file
+
+    output_dir = request.args.get('dir')
+    mode = request.args.get('mode', '4stem')
+    if not output_dir or not os.path.isdir(output_dir):
+        return jsonify({'error': 'Папка не найдена'}), 400
+    if mode == '2stem':
+        expected = ['vocals.wav', 'instrumental.wav']
+    else:
+        expected = ['drums.wav', 'bass.wav', 'other.wav', 'vocals.wav']
+    files = [f for f in expected if os.path.isfile(os.path.join(output_dir, f))]
+    if not files:
+        return jsonify({'error': 'Нет stem-файлов в папке'}), 404
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for fname in files:
+            full = os.path.join(output_dir, fname)
+            zf.write(full, arcname=fname)
+    buf.seek(0)
+    folder_name = os.path.basename(os.path.normpath(output_dir)) or 'stems'
+    safe = ''.join(c if c.isalnum() or c in '-_' else '_' for c in folder_name)[:80]
+    return send_file(
+        buf,
+        mimetype='application/zip',
+        as_attachment=True,
+        download_name=f'{safe}_stems.zip',
+    )
+
+
+def _load_activity_log():
+    try:
+        with open(_DASH_ACTIVITY_PATH, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_activity_log(items):
+    with open(_DASH_ACTIVITY_PATH, 'w', encoding='utf-8') as f:
+        json.dump(items[-220:], f, ensure_ascii=False, indent=2)
+
+
+def _cache_file_size_bytes():
+    try:
+        return os.path.getsize(_CACHE_PATH)
+    except OSError:
+        return 0
+
+
+@flask_app.route('/api/dashboard/activity', methods=['POST'])
+def dashboard_log_activity():
+    """Лёгкий журнал действий для дашборда (иконки «что делали с треком»)."""
+    data = request.get_json(silent=True) or {}
+    path = data.get('path')
+    action = (data.get('action') or 'analyze').strip()
+    if not path or not isinstance(path, str):
+        return jsonify({'ok': False, 'error': 'path'}), 400
+    if action not in ('analyze', 'stems', 'hotcues', 'files', 'compat'):
+        action = 'analyze'
+    try:
+        if not os.path.isfile(path):
+            return jsonify({'ok': False, 'error': 'not a file'}), 400
+    except OSError:
+        return jsonify({'ok': False, 'error': 'invalid path'}), 400
+
+    row = {'path': path, 'action': action, 't': time.time()}
+    with _activity_lock:
+        items = _load_activity_log()
+        items.append(row)
+        _save_activity_log(items)
+    return jsonify({'ok': True})
+
+
+@flask_app.route('/api/dashboard')
+def api_dashboard():
+    """Сводка для стартового экрана: недавнее, статистика по кэшу, пара для микса."""
+    with _cache_lock:
+        cache = _load_cache()
+    activity = _load_activity_log()
+
+    last_action_by_path = {}
+    for row in reversed(activity):
+        p = row.get('path')
+        if p and p not in last_action_by_path:
+            last_action_by_path[p] = row.get('action', 'analyze')
+
+    activity_ts = {}
+    for row in activity:
+        p = row.get('path')
+        if p:
+            activity_ts[p] = max(activity_ts.get(p, 0), float(row.get('t') or 0))
+
+    by_path = {}
+    for path, entry in cache.items():
+        if not path or path.startswith('_'):
+            continue
+        if not isinstance(entry, dict):
+            continue
+        try:
+            if not os.path.isfile(path):
+                continue
+        except OSError:
+            continue
+        mt = float(entry.get('_mtime') or 0)
+        ts = max(mt, activity_ts.get(path, 0))
+        by_path[path] = {
+            'path': path,
+            'name': os.path.basename(path),
+            'bpm': entry.get('bpm'),
+            'key': entry.get('key'),
+            'camelot': entry.get('camelot'),
+            'ts': ts,
+            'mtime': mt,
+            'action': last_action_by_path.get(path, 'analyze'),
+        }
+
+    ordered = []
+    seen = set()
+    for row in reversed(activity):
+        p = row.get('path')
+        if not p or p in seen:
+            continue
+        try:
+            if not os.path.isfile(p):
+                continue
+        except OSError:
+            continue
+        seen.add(p)
+        ordered.append(p)
+    for p, meta in sorted(by_path.items(), key=lambda kv: -kv[1]['ts']):
+        if p not in seen:
+            seen.add(p)
+            ordered.append(p)
+
+    recent = []
+    for p in ordered[:12]:
+        if p in by_path:
+            recent.append(by_path[p])
+        else:
+            ts = activity_ts.get(p, 0)
+            recent.append({
+                'path': p,
+                'name': os.path.basename(p),
+                'bpm': None,
+                'key': None,
+                'camelot': None,
+                'ts': ts,
+                'mtime': 0,
+                'action': last_action_by_path.get(p, 'files'),
+            })
+
+    camelot_hist = {c: 0 for c in CAMELOT_ORDER}
+    bpms = []
+    bpm_buckets = {'lt100': 0, 'b100_119': 0, 'b120_127': 0, 'b128_139': 0, 'ge140': 0}
+    for meta in by_path.values():
+        cam = meta.get('camelot')
+        if cam and cam != '?' and cam in camelot_hist:
+            camelot_hist[cam] += 1
+        bpm = meta.get('bpm')
+        if bpm is not None:
+            try:
+                fv = float(bpm)
+                bpms.append(fv)
+                if fv < 100:
+                    bpm_buckets['lt100'] += 1
+                elif fv < 120:
+                    bpm_buckets['b100_119'] += 1
+                elif fv < 128:
+                    bpm_buckets['b120_127'] += 1
+                elif fv < 140:
+                    bpm_buckets['b128_139'] += 1
+                else:
+                    bpm_buckets['ge140'] += 1
+            except (TypeError, ValueError):
+                pass
+
+    total = len(by_path)
+    avg_bpm = round(sum(bpms) / len(bpms), 1) if bpms else None
+
+    camelot_list = [{'code': c, 'n': camelot_hist[c]} for c in CAMELOT_ORDER]
+    mx = max((x['n'] for x in camelot_list), default=0)
+
+    smart_pair = None
+    pool = [(meta['path'], meta['name'], meta.get('camelot'), float(meta['bpm']))
+            for meta in by_path.values()
+            if meta.get('camelot') and meta.get('camelot') != '?' and meta.get('bpm') is not None]
+    if len(pool) >= 2:
+        random.shuffle(pool)
+        for i, (pa, na, ca, ba) in enumerate(pool):
+            compat = compatible_camelot_codes(ca)
+            for pb, nb, cb, bb in pool[i + 1:]:
+                if cb not in compat:
+                    continue
+                ref = max(ba, bb, 1.0)
+                if abs(ba - bb) / ref <= 0.06:
+                    smart_pair = {
+                        'a': {'path': pa, 'name': na, 'bpm': round(ba), 'camelot': ca},
+                        'b': {'path': pb, 'name': nb, 'bpm': round(bb), 'camelot': cb},
+                    }
+                    break
+            if smart_pair:
+                break
+
+    tip = _DJ_TIPS[int(time.time()) // 86400 % len(_DJ_TIPS)]
+    cache_bytes = _cache_file_size_bytes()
+
+    return jsonify({
+        'recent': recent,
+        'stats': {
+            'total_analyzed': total,
+            'avg_bpm': avg_bpm,
+            'camelot_max': mx,
+            'camelot': camelot_list,
+            'bpm_buckets': bpm_buckets,
+        },
+        'smart_pair': smart_pair,
+        'tip': tip,
+        'version': APP_VERSION,
+        'cache_mb': round(cache_bytes / (1024 * 1024), 2),
+    })
 
 # --- Запуск ---
 

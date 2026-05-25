@@ -1,0 +1,152 @@
+    <!-- Compatible tracks panel -->
+    <div class="panel hidden" id="panel-compatible">
+      <div class="panel-header">
+        <button class="back-btn" id="backFromCompatible">← Назад</button>
+        <h2 class="panel-title">🎯 Совместимые треки</h2>
+      </div>
+      <div class="compat-layout">
+        <div class="compat-sidebar">
+          <details class="ui-collapse" open>
+            <summary class="ui-collapse-sum">Список треков <span class="ui-collapse-meta">импорт</span></summary>
+            <div class="ui-collapse-body">
+              <div class="card compat-pool-card">
+                <label class="label">Выбранные треки</label>
+                <p class="compat-hint">Добавьте минимум 2 трека для проверки совместимости между ними</p>
+                <div class="compat-pool" id="compatPool">
+                  <p class="compat-pool-empty" id="compatPoolEmpty">Список пуст — добавьте треки</p>
+                </div>
+                <div class="compat-add-btns">
+                  <button class="btn btn-secondary btn-sm" id="compatFromFiles">📁 Из «Файлов»</button>
+                  <button class="btn btn-secondary btn-sm" id="compatAddFile">+ Файл</button>
+                  <button class="btn btn-secondary btn-sm" id="compatAddFolder">+ Папка</button>
+                  <button class="btn btn-ghost btn-sm" id="compatClear">Очистить</button>
+                </div>
+              </div>
+            </div>
+          </details>
+          <details class="ui-collapse" open>
+            <summary class="ui-collapse-sum">Параметры <span class="ui-collapse-meta">BPM · анализ</span></summary>
+            <div class="ui-collapse-body">
+              <div class="card compat-bpm-card">
+                <label class="label">Допуск BPM: <span id="compatBpmPctVal">6</span>%</label>
+                <input type="range" id="compatBpmPct" class="compat-bpm-range-input" min="2" max="15" value="6" step="1"/>
+                <label class="compat-auto-label"><input type="checkbox" id="compatAutoAnalyze"/> Авто-анализ при изменении списка</label>
+              </div>
+              <button class="btn btn-primary compat-search-btn" id="compatSearch">Проверить совместимость</button>
+              <p class="compat-library-status" id="compatLibraryStatus"></p>
+            </div>
+          </details>
+          <details class="ui-collapse">
+            <summary class="ui-collapse-sum">Плейлист и мост <span class="ui-collapse-meta">плейлист справа</span></summary>
+            <div class="ui-collapse-body ui-collapse-body--tight">
+              <div class="card hidden" id="compatStartCard">
+                <label class="label">Первый трек в плейлисте</label>
+                <select class="input select-styled compat-start-select" id="compatStartSelect"></select>
+                <p class="compat-hint">Или нажмите ★ у трека в списке выше</p>
+              </div>
+              <button class="btn btn-secondary btn-large hidden" id="compatBuildPlaylist">📋 Составить плейлист</button>
+              <div class="card hidden" id="compatBridgeCard">
+                <label class="label">Найти «мост» между треками</label>
+                <select class="input select-styled compat-bridge-select" id="compatBridgeA"></select>
+                <select class="input select-styled compat-bridge-select" id="compatBridgeB"></select>
+                <button type="button" class="btn btn-secondary btn-sm" id="compatBridgeFind">Найти мост</button>
+                <p class="compat-hint" id="compatBridgeResult"></p>
+              </div>
+              <p class="compat-status" id="compatStatus">Добавьте треки и нажмите «Проверить»</p>
+            </div>
+          </details>
+        </div>
+        <div class="compat-main" id="compatMain">
+          <div class="compat-visual-head compat-visual-head--no-wave" id="compatVisualHead">
+            <div class="compat-wave-col">
+              <div class="compat-wave-block hidden" id="compatWaveBlock">
+                <div class="compat-list-title">Наложение волноформ</div>
+                <p class="compat-hint compat-wave-hint-inline">Наведите курсор на строку пары ниже</p>
+                <div class="compat-wave-canvas-wrap" id="compatWaveCanvasWrap">
+                  <canvas id="compatWaveOverlay" width="260" height="72"></canvas>
+                </div>
+                <p class="compat-hint compat-wave-hint-status" id="compatWaveHint">—</p>
+              </div>
+            </div>
+            <div class="compat-wheel-col">
+              <div class="compat-wheel-wrap">
+                <div class="compat-wheel-title">Колесо Camelot</div>
+                <div class="compat-wheel-toolbar">
+                  <label class="label">Опорный трек (центр)</label>
+                  <select class="input select-styled compat-wheel-center" id="compatWheelCenter"></select>
+                </div>
+                <div class="compat-wheel-ring" id="compatWheel" aria-label="Колесо тональностей Camelot"></div>
+                <div class="compat-wheel-legend">
+                  <span><i class="cw-legend ref"></i> опорная</span>
+                  <span><i class="cw-legend active"></i> в подборке</span>
+                  <span><i class="cw-legend compat"></i> гармония</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="compat-center-toolbar">
+            <button type="button" class="btn btn-ghost btn-sm" id="compatFocusToggle" title="Свернуть колесо и волну — больше места списку пар">
+              ⤢ Фокус: пары
+            </button>
+          </div>
+          <div class="compat-scroll">
+            <div class="compat-list-wrap">
+              <div class="compat-list-title">Совместимость между треками</div>
+              <div id="compatSummary" class="compat-summary hidden"></div>
+              <details class="ui-collapse compat-matrix-dd" id="compatMatrixCollapse" open>
+                <summary class="ui-collapse-sum">Матрица совместимости <span class="ui-collapse-meta">до 14 треков</span></summary>
+                <div class="ui-collapse-body ui-collapse-body--flush">
+                  <div class="compat-matrix-wrap hidden" id="compatMatrixWrap">
+                    <table class="compat-matrix" id="compatMatrix"></table>
+                  </div>
+                </div>
+              </details>
+              <div class="compat-pair-filters hidden" id="compatPairFilters">
+                <details class="ui-dropdown compat-pair-dd" id="compatPairFilterDd">
+                  <summary class="ui-dropdown-trigger btn btn-secondary btn-sm">
+                    Фильтр пар: <strong id="compatPairFilterLabel">Все</strong>
+                  </summary>
+                  <div class="ui-dropdown-menu" role="listbox">
+                    <button type="button" class="ui-dd-item active" data-pair-filter="all">Все пары</button>
+                    <button type="button" class="ui-dd-item" data-pair-filter="harmony">Идеальная гармония</button>
+                    <button type="button" class="ui-dd-item" data-pair-filter="bpm">Лучшие по BPM</button>
+                    <button type="button" class="ui-dd-item" data-pair-filter="extreme">Экстремальный BPM</button>
+                  </div>
+                </details>
+              </div>
+              <div class="compat-pairs-list" id="compatPairsList"></div>
+            </div>
+          </div>
+        </div>
+        <aside class="compat-playlist-col" id="compatPlaylistCol" aria-label="Плейлист микса">
+          <div class="compat-playlist-dock">
+            <div class="compat-dock-head">
+              <div>
+                <h3 class="compat-dock-title">Плейлист микса</h3>
+                <p class="compat-dock-sub">Центр: пары · справа: путь сета</p>
+              </div>
+            </div>
+            <p class="compat-pl-col-empty" id="compatPlaylistEmpty">Составьте плейлист кнопкой «Составить плейлист» в левой колонке</p>
+            <div class="compat-playlist-wrap compat-playlist-wrap--dock hidden" id="compatPlaylistWrap">
+              <div class="compat-playlist-header">
+                <div class="compat-playlist-actions">
+                  <button class="btn btn-primary btn-sm" id="compatPlayPlaylist">▶ Играть</button>
+                  <details class="ui-dropdown ui-dropdown-right" id="compatExportDd">
+                    <summary class="ui-dropdown-trigger btn btn-secondary btn-sm">Экспорт ▾</summary>
+                    <div class="ui-dropdown-menu" role="menu">
+                      <button type="button" class="ui-dd-item" id="compatExportM3u">M3U</button>
+                      <button type="button" class="ui-dd-item" id="compatExportRb" title="Pioneer / rekordbox (упрощённый XML)">Rekordbox XML</button>
+                      <button type="button" class="ui-dd-item" id="compatExportTraktor" title="Traktor NML с путями к файлам">Traktor NML</button>
+                      <button type="button" class="ui-dd-item" id="compatExportSerato" title="CSV путей для Serato">Serato CSV</button>
+                    </div>
+                  </details>
+                </div>
+              </div>
+              <p class="compat-playlist-note" id="compatPlaylistNote"></p>
+              <div class="compat-pl-timeline" id="compatPlaylistTimeline" aria-hidden="true"></div>
+              <ol class="compat-playlist" id="compatPlaylist"></ol>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>

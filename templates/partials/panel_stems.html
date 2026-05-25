@@ -1,0 +1,100 @@
+    <!-- Stem Splitter panel -->
+    <div class="panel hidden" id="panel-stems">
+      <div class="panel-header stems-panel-head">
+        <button class="back-btn" id="backFromStems">← Назад</button>
+        <h2 class="panel-title">⚡ Stem Splitter</h2>
+      </div>
+      <div class="stems-layout">
+        <aside class="stems-sidebar">
+          <div class="card drop-zone stems-drop-compact" id="dropZone">
+            <div class="drop-inner">
+              <div class="drop-icon">📥</div>
+              <p class="drop-title">Файл</p>
+              <p class="drop-sub">Перетащите сюда или</p>
+              <button type="button" class="btn btn-primary btn-sm stems-pick-file">Выбрать</button>
+              <p class="drop-formats">MP3 · WAV · FLAC · AIFF · M4A</p>
+            </div>
+          </div>
+          <div class="card file-info hidden" id="fileInfo">
+            <div class="file-info-row">
+              <span class="file-icon">🎧</span>
+              <div class="file-details">
+                <span class="file-name" id="fileName">—</span>
+                <span class="file-path" id="filePath">—</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnClearFile">✕</button>
+            </div>
+          </div>
+          <div class="card mode-card mode-card--stems">
+            <label class="label">Режим разделения</label>
+            <div class="mode-toggle mode-toggle--rich">
+              <button type="button" class="mode-btn active" data-mode="2stem">
+                <span class="mode-hero">2</span>
+                <div class="mode-icons-row" aria-hidden="true">
+                  <span title="Вокал">🎤</span><span title="Инструментал">🎼</span>
+                </div>
+                <span class="mode-title">2 дорожки</span>
+                <span class="mode-sub">Вокал · Инструментал</span>
+              </button>
+              <button type="button" class="mode-btn" data-mode="4stem">
+                <span class="mode-hero">4</span>
+                <div class="mode-icons-row" aria-hidden="true">
+                  <span title="Барабаны">🥁</span><span title="Бас">🎸</span><span title="Остальное">🎹</span><span title="Вокал">🎤</span>
+                </div>
+                <span class="mode-title">4 дорожки</span>
+                <span class="mode-sub">Drums · Bass · Other · Vocals</span>
+              </button>
+            </div>
+          </div>
+          <div class="card output-card hidden" id="outputCard">
+            <label class="label">Папка для результатов</label>
+            <div class="input-row">
+              <input class="input" id="outputDir" placeholder="/Users/you/Desktop/stems" readonly/>
+              <button type="button" class="btn btn-secondary" id="btnPickFolder">Обзор</button>
+            </div>
+          </div>
+
+          <div class="stems-separate-wrap" id="stemsSeparateWrap">
+            <button type="button" class="btn btn-primary btn-large stems-separate-btn" id="btnSeparate" disabled>
+              <span class="stems-separate-fill" id="stemsSeparateFill"></span>
+              <span class="stems-separate-label" id="btnSeparateText">Разделить трек</span>
+            </button>
+            <div class="stems-separate-meta hidden" id="stemsSeparateMeta">
+              <span id="progressStage">—</span>
+              <span id="progressPct">0%</span>
+            </div>
+            <p class="stems-progress-msg hidden" id="progressMsg"></p>
+          </div>
+
+          <div class="card stems-queue-card">
+            <label class="label">Очередь и история</label>
+            <ul class="stems-queue-list" id="stemsQueueList" aria-live="polite"></ul>
+            <p class="stems-queue-hint" id="stemsQueueEmpty">Здесь появятся статусы последних запусков</p>
+          </div>
+        </aside>
+
+        <div class="stems-main">
+          <div class="stems-work-hero" id="stemsWorkHero">
+            <div class="stems-hero-inner" id="stemsHeroDrop">
+              <div class="stems-hero-glow" aria-hidden="true"></div>
+              <div class="stems-hero-icon">◎</div>
+              <h3 class="stems-hero-title">Перетащите трек сюда</h3>
+              <p class="stems-hero-sub">Чтобы разложить его на атомы — или выберите файл слева и нажмите «Разделить трек»</p>
+              <button type="button" class="btn btn-secondary stems-pick-file">Выбрать файл</button>
+            </div>
+          </div>
+          <div class="stems-work-pending hidden" id="stemsWorkPending">
+            <p class="stems-pending-title">Файл загружен</p>
+            <p class="stems-pending-sub" id="stemsPendingName">—</p>
+            <p class="stems-pending-hint">Запустите разделение слева. Результат появится здесь крупными дорожками.</p>
+          </div>
+          <div class="stems-result hidden" id="stemsResult">
+            <div class="stems-mixer" id="stemsMixer"></div>
+          </div>
+          <div class="stems-empty hidden" id="stemsEmpty">
+            <div class="stems-empty-icon">🎛️</div>
+            <p>Результат появится здесь</p>
+          </div>
+        </div>
+      </div>
+    </div>

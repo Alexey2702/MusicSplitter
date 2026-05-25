@@ -1,0 +1,20 @@
+  <header class="topbar">
+    <div class="topbar-logo">
+      <span class="logo-symbol">♪</span>
+      <span class="logo-name">MusicAI</span>
+    </div>
+    <div class="topbar-search">
+      <span class="search-icon">🔍</span>
+      <input class="search-input" id="searchInput" placeholder="Поиск файлов..." autocomplete="off"/>
+      <div class="search-results hidden" id="searchResults"></div>
+    </div>
+    <div class="topbar-right">
+      <details class="ui-dropdown topbar-quick-dd" id="topbarQuickDd">
+        <summary class="topbar-dd-trigger" title="Быстрые действия">☰</summary>
+        <div class="ui-dropdown-menu topbar-dd-menu" role="menu">
+          <button type="button" class="ui-dd-item" id="topbarImportBtn">📂 Открыть папку в «Файлах»</button>
+        </div>
+      </details>
+      <span class="topbar-hint" id="topbarHint">Выбери режим</span>
+    </div>
+  </header>

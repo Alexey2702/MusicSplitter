@@ -50,6 +50,11 @@ python app.py
 
 First run downloads the `htdemucs` model (~300MB).
 
+## Project layout
+
+- `templates/index.html` — page shell; `templates/partials/` — top bar, each screen (panel), player, modals, context menu
+- `static/css/base.css` and `static/css/panels/*.css` — styles split by area; `static/style.css` re-exports the same modules via `@import` if you prefer a single stylesheet URL
+
 ## Supported formats
 
 MP3 · WAV · FLAC · AIFF · M4A · OGG · OPUS

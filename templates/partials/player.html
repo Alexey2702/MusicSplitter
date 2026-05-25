@@ -1,0 +1,48 @@
+<div class="player-bar" id="playerBar">
+  <!-- Левая часть: Метаданные -->
+  <div class="player-left">
+    <div class="track-cover" id="playerTrackCover">
+      <span class="cover-placeholder" id="playerIcon">💿</span>
+    </div>
+    <div class="track-meta">
+      <div class="track-title-row">
+        <span class="player-track-name" id="playerTrackName">Название трека</span>
+        <button class="player-open-btn" id="btnOpenTrackView" title="Открыть детали">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+        </button>
+      </div>
+      <div class="player-info-row">
+        <span id="playerCurrent">0:00</span> / <span id="playerDuration">0:00</span>
+        <div class="player-badges">
+          <span class="badge badge-bpm" id="playerBarBpm">128</span>
+          <span class="badge badge-key" id="playerBarKey">1A</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Центральная часть: Управление и Волна -->
+  <div class="player-center">
+    <div class="player-controls">
+      <button class="ctrl-btn btn-secondary" id="btnPrev" title="Назад">⏮</button>
+      <button class="ctrl-btn ctrl-play" id="btnPlay" title="Play/Pause">▶</button>
+      <button class="ctrl-btn btn-secondary" id="btnStop" title="Стоп">⏹</button>
+      <button class="ctrl-btn btn-secondary" id="btnNext" title="Вперед">⏭</button>
+    </div>
+    <div class="waveform-container">
+      <div class="player-waveform-wrap">
+        <canvas class="player-waveform" id="waveformCanvas"></canvas>
+        <div class="player-progress-line" id="progressLine"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Правая часть: Громкость и доп. функции -->
+  <div class="player-right">
+    <div class="volume-control">
+      <span class="volume-icon">🔈</span>
+      <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1" step="0.01" value="0.8"/>
+    </div>
+    <button class="btn-icon-only" title="Очередь">≡</button>
+  </div>
+</div>

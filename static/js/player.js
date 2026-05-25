@@ -1,4 +1,6 @@
 // ── Player (single audio engine) ──
+import { logDashboardActivity } from './dashboardActivity.js';
+
 const playerBar       = document.getElementById('playerBar');
 const playerIcon      = document.getElementById('playerIcon');
 const playerTrackName = document.getElementById('playerTrackName');
@@ -78,8 +80,8 @@ export async function loadAndPlay(path, name, card) {
   audioBuffer      = null;
   seekOffset       = 0;
 
-  playerBar.classList.remove('hidden');
-  playerIcon.textContent = stemIcons[name] || '🎵';
+  playerBar?.classList.remove('hidden');
+  if (playerIcon) playerIcon.textContent = stemIcons[name] || '🎵';
   const baseName = name.replace(/\.[^.]+$/, '');
   playerTrackName.textContent = playlistActive && playlistQueue.length > 1
     ? `${playlistIndex + 1}/${playlistQueue.length} · ${baseName}`
@@ -96,11 +98,11 @@ export async function loadAndPlay(path, name, card) {
   mediaEl = new Audio();
   mediaEl.crossOrigin = 'anonymous';
   mediaEl.src = '/api/stream?path=' + encodeURIComponent(path);
-  mediaEl.volume = parseFloat(volumeSlider.value);
+  mediaEl.volume = parseFloat(volumeSlider?.value ?? 1);
 
   mediaSource = ctx.createMediaElementSource(mediaEl);
   gainNode    = ctx.createGain();
-  gainNode.gain.value = parseFloat(volumeSlider.value);
+  gainNode.gain.value = parseFloat(volumeSlider?.value ?? 1);
   mediaSource.connect(gainNode);
   gainNode.connect(analyserNode);
 
@@ -130,7 +132,7 @@ export async function loadAndPlay(path, name, card) {
     isPlaying = false;
     seekOffset = 0;
     _setPlayBtn(false);
-    progressLine.style.width  = '0%';
+    if (progressLine) progressLine.style.width = '0%';
     playerCurrent.textContent = '0:00';
     cancelAnimationFrame(rafId);
     _stopCbs.forEach(cb => cb());
@@ -164,7 +166,7 @@ export function seekTo(offset) {
   seekOffset = Math.max(0, Math.min(offset, dur - 0.01));
   mediaEl.currentTime = seekOffset;
   const pct = dur > 0 ? seekOffset / dur * 100 : 0;
-  progressLine.style.width  = pct + '%';
+  if (progressLine) progressLine.style.width = pct + '%';
   playerCurrent.textContent = formatTime(seekOffset);
   _tickCbs.forEach(cb => cb(seekOffset, dur));
 }
@@ -173,14 +175,14 @@ function _tick() {
   if (!isPlaying || !mediaEl) return;
   const elapsed = mediaEl.currentTime;
   const dur     = mediaEl.duration || 1;
-  progressLine.style.width  = (elapsed / dur * 100) + '%';
+  if (progressLine) progressLine.style.width = (elapsed / dur * 100) + '%';
   playerCurrent.textContent = formatTime(elapsed);
   _tickCbs.forEach(cb => cb(elapsed, dur));
   rafId = requestAnimationFrame(_tick);
 }
 
 function _setPlayBtn(playing) {
-  btnPlay.textContent = playing ? '⏸' : '▶';
+  if (btnPlay) btnPlay.textContent = playing ? '⏸' : '▶';
   if (currentStemCard) {
     currentStemCard.textContent = playing ? '⏸' : '▶';
     currentStemCard.classList.toggle('playing', playing);
@@ -211,17 +213,57 @@ export function stopAudio() {
   playlistActive = false;
   seekOffset = 0;
   isLoadingAudio = false;
-  progressLine.style.width  = '0%';
+  if (progressLine) progressLine.style.width = '0%';
   playerCurrent.textContent = '0:00';
   _setPlayBtn(false);
   _stopCbs.forEach(cb => cb());
 }
 
 export function setPlaylist(tracks, autoPlay = false) {
-  playlistQueue  = (tracks || []).map(t => ({ path: t.path, name: t.name }));
+  playlistQueue = (tracks || []).map(t => ({
+    path: t.path,
+    name: t.name,
+    bpm: t.bpm,
+    camelot: t.camelot,
+    key: t.key,
+    duration: t.duration,
+    energy: t.energy,
+    energy_level: t.energy_level,
+    mood_tags: t.mood_tags,
+  }));
   playlistIndex  = -1;
   playlistActive = playlistQueue.length > 0;
   if (autoPlay && playlistQueue.length) playPlaylistFrom(0);
+}
+
+/** Короткий предпросмотр фрагмента без смены основного UI плейлиста (отдельный Audio). */
+export function playSnippet(path, startSec = 0, lengthSec = 7.5) {
+  return new Promise(resolve => {
+    const el = new Audio();
+    el.src = '/api/stream?path=' + encodeURIComponent(path);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { el.pause(); el.src = ''; } catch (e) { /* ignore */ }
+      resolve();
+    };
+    el.addEventListener('loadedmetadata', () => {
+      const dur = el.duration || 0;
+      const start = Math.max(0, Math.min(startSec, Math.max(0, dur - 0.05)));
+      const endT = start + lengthSec;
+      el.currentTime = start;
+      el.addEventListener('timeupdate', function onT() {
+        if (el.currentTime >= endT - 0.03 || el.ended) {
+          el.removeEventListener('timeupdate', onT);
+          finish();
+        }
+      });
+      el.play().catch(() => finish());
+    }, { once: true });
+    el.addEventListener('error', finish, { once: true });
+    setTimeout(finish, (lengthSec + 3) * 1000);
+  });
 }
 
 export function clearPlaylist() {
@@ -240,6 +282,7 @@ export function playPlaylistFrom(index = 0) {
 
 function _drawWaveform(buffer) {
   const canvas = waveformCanvas;
+  if (!canvas) return;
   const ctx    = canvas.getContext('2d');
   const W      = canvas.parentElement.offsetWidth || 400;
   const H      = canvas.parentElement.offsetHeight || 36;
@@ -270,27 +313,40 @@ export function formatTime(sec) {
 }
 
 // ── Bottom bar events ──
-waveformCanvas.addEventListener('click', e => {
-  if (!mediaEl || !mediaEl.duration) return;
-  const rect = waveformCanvas.getBoundingClientRect();
-  const pct  = Math.max(0, Math.min((e.clientX - rect.left) / rect.width, 1));
-  seekTo(pct * mediaEl.duration);
-});
+if (waveformCanvas) {
+  waveformCanvas.addEventListener('click', e => {
+    if (!mediaEl || !mediaEl.duration) return;
+    const rect = waveformCanvas.getBoundingClientRect();
+    const pct  = Math.max(0, Math.min((e.clientX - rect.left) / rect.width, 1));
+    seekTo(pct * mediaEl.duration);
+  });
+}
 
-btnPlay.addEventListener('click', () => {
+btnPlay?.addEventListener('click', () => {
   if (isPlaying) pauseAudio(); else resumeAudio();
 });
 
-btnStop.addEventListener('click', () => {
+btnStop?.addEventListener('click', () => {
   stopAudio();
   _currentStemPath = null;
-  playerBar.classList.add('hidden');
+  playerBar?.classList.add('hidden');
   document.querySelectorAll('.stem-play-btn').forEach(b => {
     b.textContent = '▶'; b.classList.remove('playing');
   });
 });
 
-document.getElementById('btnOpenTrackView').addEventListener('click', () => {
+const btnPrev = document.getElementById('btnPrev');
+const btnNext = document.getElementById('btnNext');
+btnPrev?.addEventListener('click', () => {
+  if (!playlistActive || playlistIndex <= 0) return;
+  playPlaylistFrom(playlistIndex - 1);
+});
+btnNext?.addEventListener('click', () => {
+  if (!playlistActive || playlistIndex < 0 || playlistIndex >= playlistQueue.length - 1) return;
+  playPlaylistFrom(playlistIndex + 1);
+});
+
+document.getElementById('btnOpenTrackView')?.addEventListener('click', () => {
   if (!_currentStemPath) return;
   import('./trackView.js').then(m => {
     m.openTrackView({
@@ -314,12 +370,13 @@ function _fetchAnalysisForBar(path) {
     .then(data => {
       if (path !== _currentStemPath || data.error) return;
       import('./trackView.js').then(m => m.pushAnalysisToBar(data));
+      logDashboardActivity(path, 'analyze');
     })
     .catch(() => {});
 }
 
-volumeSlider.addEventListener('input', () => {
-  const v = parseFloat(volumeSlider.value);
+volumeSlider?.addEventListener('input', () => {
+  const v = parseFloat(volumeSlider?.value ?? 1);
   if (gainNode) gainNode.gain.value = v;
   if (mediaEl)  mediaEl.volume = v;
 });

@@ -1,5 +1,6 @@
 // ── Navigation ──
 import { fsCurrentPath, fsNavigate } from './fileManager.js';
+import { refreshDashboard } from './dashboard.js';
 
 const homeScreen = document.getElementById('homeScreen');
 const topbarHint = document.getElementById('topbarHint');
@@ -30,9 +31,10 @@ export function showHome() {
   document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden'));
   homeScreen.classList.remove('hidden');
   topbarHint.textContent = 'Выбери режим';
+  refreshDashboard();
 }
 
-document.querySelectorAll('.mode-card-big').forEach(card => {
+document.querySelectorAll('.home-mode-tile').forEach(card => {
   card.addEventListener('click', () => showPanel(card.dataset.mode));
 });
 
@@ -43,3 +45,10 @@ document.getElementById('backFromHotcues')?.addEventListener('click', showHome);
 document.getElementById('backFromCompatible')?.addEventListener('click', showHome);
 document.getElementById('hotcuesGoFiles')?.addEventListener('click', () => showPanel('files'));
 document.getElementById('backFromTrack').addEventListener('click', () => showPanel('files'));
+
+/** Закрыть выпадающие <details> при клике снаружи */
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.ui-dropdown[open]').forEach(d => {
+    if (!d.contains(e.target)) d.removeAttribute('open');
+  });
+});

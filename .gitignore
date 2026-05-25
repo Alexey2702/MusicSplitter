@@ -13,3 +13,4 @@ __pycache__/
 .idea/
 .vscode/
 .analysis_cache.json
+.dashboard_activity.json

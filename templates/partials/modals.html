@@ -1,0 +1,43 @@
+<!-- Save modal -->
+<div class="modal-overlay hidden" id="saveModal">
+  <div class="modal">
+    <div class="modal-icon">✅</div>
+    <h2 class="modal-title">Разделение завершено</h2>
+    <p class="modal-sub">Выбери папку для сохранения файлов</p>
+    <div class="input-row" style="margin:16px 0">
+      <input class="input" id="saveDir" placeholder="Папка для сохранения" readonly/>
+      <button class="btn btn-secondary" id="btnPickSaveFolder">Обзор</button>
+    </div>
+    <button class="btn btn-primary" id="btnSaveNow" style="width:100%" disabled>Сохранить</button>
+  </div>
+</div>
+
+<!-- Custom File Picker Modal -->
+<div class="modal-overlay hidden" id="filePickerOverlay">
+  <div class="file-picker">
+    <div class="picker-sidebar">
+      <div class="picker-sidebar-title">Быстрый доступ</div>
+      <button class="picker-loc-btn active" data-picker-loc="home">🏠 Домой</button>
+      <button class="picker-loc-btn" data-picker-loc="desktop">🖥 Рабочий стол</button>
+      <button class="picker-loc-btn" data-picker-loc="downloads">⬇️ Загрузки</button>
+      <button class="picker-loc-btn" data-picker-loc="documents">📄 Документы</button>
+      <button class="picker-loc-btn" data-picker-loc="music">🎵 Музыка</button>
+    </div>
+    <div class="picker-main">
+      <div class="picker-header">
+        <button class="picker-up-btn" id="filePickerUp" title="Назад">←</button>
+        <div class="picker-breadcrumb" id="filePickerBreadcrumb"></div>
+        <input class="picker-search" id="filePickerSearch" placeholder="Поиск..." autocomplete="off"/>
+        <button class="picker-close-btn" id="filePickerClose">✕</button>
+      </div>
+      <div class="picker-title-row">
+        <span class="picker-folder-title" id="filePickerTitle">Файлы</span>
+      </div>
+      <div class="picker-list" id="filePickerList"></div>
+      <div class="picker-footer">
+        <button class="btn btn-secondary" id="filePickerCancel">Отмена</button>
+        <button class="btn btn-primary" id="filePickerOpen" disabled>Открыть</button>
+      </div>
+    </div>
+  </div>
+</div>

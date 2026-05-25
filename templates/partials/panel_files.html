@@ -1,0 +1,66 @@
+    <!-- Files panel — DJ-ориентированный файловый менеджер -->
+    <div class="panel hidden" id="panel-files" style="display:flex;flex-direction:column">
+      <div class="panel-header">
+        <button class="back-btn" id="backFromFiles">← Назад</button>
+        <h2 class="panel-title">📁 Файлы</h2>
+      </div>
+      <div class="fs-layout">
+        <aside class="fs-sidebar" id="fsSidebar">
+          <div class="fs-sidebar-section">
+            <div class="fs-sidebar-title">Быстрый доступ</div>
+            <div class="fs-sidebar-links" id="fsQuickLinks"></div>
+          </div>
+          <div class="fs-sidebar-section">
+            <div class="fs-sidebar-title">Избранное</div>
+            <div class="fs-sidebar-links fs-sidebar-starred" id="fsStarredList"></div>
+            <p class="fs-sidebar-hint">ПКМ по элементу → «В избранное»</p>
+          </div>
+          <div class="fs-sidebar-section">
+            <div class="fs-sidebar-title">Устройства</div>
+            <div class="fs-sidebar-links" id="fsVolumesList"></div>
+          </div>
+          <div class="fs-sidebar-section">
+            <div class="fs-sidebar-title">Умные папки</div>
+            <div class="fs-sidebar-links" id="fsSmartFolders"></div>
+          </div>
+        </aside>
+        <div class="fs-main">
+          <div class="fs-toolbar">
+            <button class="btn btn-secondary btn-sm" id="fsUp">↑ Назад</button>
+            <button class="btn btn-secondary btn-sm" id="fsHome">🏠 Домой</button>
+            <div class="breadcrumb fs-breadcrumb-wrap" id="fsBreadcrumb"></div>
+            <button class="btn btn-secondary btn-sm" id="fsMkdir">+ Папка</button>
+            <div class="fs-view-toggle" role="group" aria-label="Режим отображения">
+              <button type="button" class="fs-view-btn active" id="fsViewList" title="Список">☰</button>
+              <button type="button" class="fs-view-btn" id="fsViewGrid" title="Сетка">▦</button>
+            </div>
+          </div>
+          <div class="fs-selection-bar" id="fsSelectionBar">
+            <label class="fs-select-all-label">
+              <input type="checkbox" id="fsSelectAll" title="Все треки в папке"/>
+              <span>Все</span>
+            </label>
+            <span class="fs-selected-count" id="fsSelectedCount">0 выбрано</span>
+            <button class="btn btn-primary btn-sm" id="fsAnalyzeSelected" disabled>♩ Анализировать выбранные</button>
+            <button class="btn btn-secondary btn-sm" id="fsCompatSelected" disabled>🎯 Совместимость</button>
+            <span class="fs-analyze-progress" id="fsAnalyzeProgress"></span>
+          </div>
+          <div class="fs-card" id="fsCard">
+            <div class="fs-table-head fs-view-list-only" id="fsTableHead">
+              <span class="fs-th fs-th-check"></span>
+              <span class="fs-th fs-th-icon"></span>
+              <span class="fs-th">Имя</span>
+              <span class="fs-th">BPM</span>
+              <span class="fs-th">Key</span>
+              <span class="fs-th">Длит.</span>
+              <span class="fs-th">Тип</span>
+              <span class="fs-th">Размер</span>
+              <span class="fs-th">Изменён</span>
+              <span class="fs-th fs-th-wave">Форма</span>
+              <span class="fs-th fs-th-actions"></span>
+            </div>
+            <div class="fs-list" id="fsList"></div>
+          </div>
+        </div>
+      </div>
+    </div>

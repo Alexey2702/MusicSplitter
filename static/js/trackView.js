@@ -8,6 +8,7 @@ import {
 import {
   loadHotCuesForTrack, clearHotCuesUI, initHotCuesUI,
 } from './hotCues.js';
+import { logDashboardActivity } from './dashboardActivity.js';
 
 // ── DOM ──
 const tvTitle      = document.getElementById('tvTitle');
@@ -109,9 +110,11 @@ onLoad((buffer, path) => {
 // ── Open track ──
 export function openTrackView(file) {
   tvCurrentPath = file.path;
+  logDashboardActivity(file.path, 'files');
 
   tvTitle.textContent    = file.name.replace(/\.[^.]+$/, '');
   tvMeta.textContent     = file.path;
+  tvMeta.title           = file.path;
   tvDuration.textContent = '...';
   tvInfoGrid.innerHTML   = '';
 
@@ -366,6 +369,7 @@ async function _runAnalysis(path) {
     loading.classList.add('hidden');
     results.classList.remove('hidden');
     pushAnalysisToBar(data);
+    logDashboardActivity(path, 'analyze');
   } catch(e) {
     loading.classList.add('hidden');
     errEl.classList.remove('hidden');
