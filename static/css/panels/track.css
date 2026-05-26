@@ -213,11 +213,6 @@
   flex-shrink: 0;
 }
 
-.tv-col--info .tv-hotcues-block {
-  flex: 1;
-  min-height: 120px;
-}
-
 .tv-col--sidebar {
   gap: 12px;
   position: relative;

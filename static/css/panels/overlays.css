@@ -237,6 +237,13 @@
 .picker-row.selected { background: #7c5cfc18; outline: 1px solid var(--accent); }
 .picker-row.is-dir .picker-row-name { color: var(--accent2); }
 
+/* В режиме выбора папки файлы только для ориентира */
+.picker-row.picker-row-muted {
+  opacity: 0.48;
+  cursor: default;
+  pointer-events: none;
+}
+
 .picker-row-icon { font-size: 16px; width: 20px; text-align: center; flex-shrink: 0; }
 .picker-row-name { flex: 1; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .picker-row-size { font-size: 11px; color: var(--text3); white-space: nowrap; font-variant-numeric: tabular-nums; }

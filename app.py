@@ -5,6 +5,8 @@ import random
 from flask import Flask, request, jsonify, render_template
 import os
 import json
+import shutil
+import tempfile
 
 from Main import separate_audio_with_progress, separate_two_stems
 from music_analysis import (
@@ -46,7 +48,7 @@ _DASH_ACTIVITY_PATH = os.path.join(os.path.dirname(__file__), '.dashboard_activi
 _activity_lock = _threading.Lock()
 APP_VERSION = '1.0.0'
 # Версия статики (CSS/JS) для сброса кэша при изменениях в static/
-ASSET_VERSION = 24
+ASSET_VERSION = 35
 
 _DJ_TIPS = [
     'Пробел в плеере — воспроизведение / пауза; удобно для быстрого превью трека.',
@@ -104,7 +106,11 @@ separation_state = {
     "stage": "",
     "done": False,
     "error": None,
-    "output_dir": None
+    "output_dir": None,
+    "needs_save": False,
+    "stem_temp_pending": False,
+    "result": None,
+    "mode": None,
 }
 
 # --- Маршруты ---
@@ -121,7 +127,7 @@ def favicon():
 def separate():
     data = request.json
     input_path = data.get('input_path')
-    output_dir = data.get('output_dir')   # может быть None — спросим после
+    output_dir = data.get('output_dir')   # игнорируется: 2/4 stem пишут во временный каталог
     mode = data.get('mode', '4stem')      # '4stem' или '2stem'
 
     if not input_path or not os.path.exists(input_path):
@@ -131,24 +137,39 @@ def separate():
         return jsonify({"error": "Разделение уже запущено"}), 400
 
     def run():
+        # Удалить прошлый временный каталог стемов (2 или 4 дорожки)
+        if separation_state.get("stem_temp_pending"):
+            td = separation_state.get("output_dir")
+            if td and os.path.isdir(td):
+                shutil.rmtree(td, ignore_errors=True)
+
         separation_state.update({
             "running": True, "progress": 0, "done": False,
             "error": None, "output_dir": output_dir, "mode": mode,
-            "result": None
+            "result": None, "needs_save": False, "stem_temp_pending": False,
         })
         try:
             if mode == '2stem':
                 result = separate_two_stems(input_path, progress_callback=progress_callback)
                 if result is None:
                     raise Exception("Ошибка разделения")
-                # Сохраняем в памяти до выбора папки
-                separation_state["result"] = result
-                separation_state.update({"running": False, "done": True, "progress": 100,
-                                         "needs_save": True})
+                vocals, instrumental, sr = result
+                td = tempfile.mkdtemp(prefix='musicai_2stem_')
+                vpath = os.path.join(td, 'vocals.wav')
+                ipath = os.path.join(td, 'instrumental.wav')
+                sf.write(vpath, vocals, sr)
+                sf.write(ipath, instrumental, sr)
+                separation_state["output_dir"] = td
+                separation_state["stem_temp_pending"] = True
+                separation_state.update({
+                    "running": False, "done": True, "progress": 100,
+                    "needs_save": False,
+                })
             else:
-                if not output_dir:
-                    raise Exception("Не указана папка для сохранения")
-                separate_audio_with_progress(input_path, output_dir, progress_callback=progress_callback)
+                td = tempfile.mkdtemp(prefix='musicai_4stem_')
+                separate_audio_with_progress(input_path, td, progress_callback=progress_callback)
+                separation_state["output_dir"] = td
+                separation_state["stem_temp_pending"] = True
                 separation_state.update({"running": False, "done": True, "progress": 100,
                                          "needs_save": False})
         except Exception as e:
@@ -160,28 +181,52 @@ def separate():
 
 @flask_app.route('/api/save_two_stems', methods=['POST'])
 def save_two_stems():
-    """Сохраняет 2-stem результат в выбранную папку"""
+    """Копирует WAV стемов из временной папки в выбранную (2 или 4 дорожки)."""
     data = request.json
-    output_dir = data.get('output_dir')
+    target_dir = data.get('output_dir')
 
-    if not output_dir:
+    if not target_dir:
         return jsonify({"error": "Не указана папка"}), 400
 
-    result = separation_state.get("result")
-    if result is None:
-        return jsonify({"error": "Нет данных для сохранения"}), 400
-
     try:
-        os.makedirs(output_dir, exist_ok=True)
-        vocals, instrumental, sr = result
-        sf.write(os.path.join(output_dir, 'vocals.wav'), vocals, sr)
-        sf.write(os.path.join(output_dir, 'instrumental.wav'), instrumental, sr)
-        separation_state["output_dir"] = output_dir
+        os.makedirs(target_dir, exist_ok=True)
+    except OSError as e:
+        return jsonify({"error": str(e)}), 400
+
+    if separation_state.get("stem_temp_pending"):
+        src = separation_state.get("output_dir")
+        if not src or not os.path.isdir(src):
+            return jsonify({"error": "Временные файлы недоступны. Запустите разделение снова."}), 400
+        mode = separation_state.get("mode") or '2stem'
+        if mode == '2stem':
+            fnames = ('vocals.wav', 'instrumental.wav')
+        else:
+            fnames = ('drums.wav', 'bass.wav', 'other.wav', 'vocals.wav')
+        for fname in fnames:
+            sp = os.path.join(src, fname)
+            if os.path.isfile(sp):
+                shutil.copy2(sp, os.path.join(target_dir, fname))
+        shutil.rmtree(src, ignore_errors=True)
+        separation_state["output_dir"] = target_dir
+        separation_state["stem_temp_pending"] = False
         separation_state["needs_save"] = False
         separation_state["result"] = None
-        return jsonify({"status": "saved", "dir": output_dir})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"status": "saved", "dir": target_dir})
+
+    result = separation_state.get("result")
+    if result is not None:
+        try:
+            vocals, instrumental, sr = result
+            sf.write(os.path.join(target_dir, 'vocals.wav'), vocals, sr)
+            sf.write(os.path.join(target_dir, 'instrumental.wav'), instrumental, sr)
+            separation_state["output_dir"] = target_dir
+            separation_state["needs_save"] = False
+            separation_state["result"] = None
+            return jsonify({"status": "saved", "dir": target_dir})
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    return jsonify({"error": "Нет данных для сохранения"}), 400
 
 def progress_callback(stage, progress, message=""):
     separation_state["stage"] = stage
@@ -296,6 +341,46 @@ def fs_volumes():
         except PermissionError:
             pass
     return jsonify({'entries': out})
+
+
+@flask_app.route('/api/bpm_scan')
+def api_bpm_scan():
+    """Аудио в одной папке (без подпапок) — для режима BPM & Key."""
+    raw = request.args.get('path', '')
+    if not raw:
+        return jsonify({'error': 'Укажите path'}), 400
+    path = os.path.abspath(os.path.expanduser(raw))
+    if not os.path.isdir(path):
+        return jsonify({'error': 'Не папка'}), 404
+    try:
+        limit = int(request.args.get('limit', 250))
+    except ValueError:
+        limit = 250
+    limit = max(1, min(500, limit))
+    out = []
+    try:
+        with os.scandir(path) as it:
+            for e in sorted(it, key=lambda x: x.name.lower()):
+                if e.name.startswith('.') or not e.is_file():
+                    continue
+                ext = os.path.splitext(e.name)[1].lower()
+                if ext not in AUDIO_EXTS:
+                    continue
+                try:
+                    st = e.stat()
+                    out.append({
+                        'name': e.name,
+                        'path': e.path,
+                        'size': st.st_size,
+                        'modified': st.st_mtime,
+                    })
+                except OSError:
+                    continue
+                if len(out) >= limit:
+                    break
+    except PermissionError:
+        return jsonify({'error': 'Нет доступа'}), 403
+    return jsonify({'root': path, 'files': out})
 
 
 @flask_app.route('/api/fs/search')
@@ -756,7 +841,7 @@ def stems_list():
     output_dir = request.args.get('dir')
     mode = request.args.get('mode', '4stem')
     if not output_dir or not os.path.exists(output_dir):
-        return jsonify({"stems": []})
+        return jsonify({"stems": [], "export_pending": False})
 
     if mode == '2stem':
         expected = ['vocals.wav', 'instrumental.wav']
@@ -764,7 +849,13 @@ def stems_list():
         expected = ['drums.wav', 'bass.wav', 'other.wav', 'vocals.wav']
 
     stems = [f for f in expected if os.path.exists(os.path.join(output_dir, f))]
-    return jsonify({"stems": stems, "dir": output_dir})
+    norm_out = os.path.normpath(os.path.abspath(output_dir))
+    norm_state = os.path.normpath(os.path.abspath(separation_state.get("output_dir") or ''))
+    export_pending = (
+        separation_state.get("stem_temp_pending")
+        and norm_state == norm_out
+    )
+    return jsonify({"stems": stems, "dir": output_dir, "export_pending": export_pending})
 
 
 @flask_app.route('/api/download_file')

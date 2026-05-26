@@ -22,8 +22,14 @@ export function showPanel(name) {
   if (name === 'track') {
     import('./trackView.js').then(m => m.onTrackViewShow());
   }
+  if (name === 'hotcues') {
+    import('./hotCuesPanel.js').then(m => m.onHotCuesPanelShow());
+  }
   if (name === 'compatible') {
     import('./compatible.js').then(m => m.onCompatibleShow());
+  }
+  if (name === 'bpm') {
+    import('./bpmMode.js').then(m => m.onBpmPanelShow());
   }
 }
 
@@ -43,7 +49,6 @@ document.getElementById('backFromStems').addEventListener('click', showHome);
 document.getElementById('backFromBpm').addEventListener('click', showHome);
 document.getElementById('backFromHotcues')?.addEventListener('click', showHome);
 document.getElementById('backFromCompatible')?.addEventListener('click', showHome);
-document.getElementById('hotcuesGoFiles')?.addEventListener('click', () => showPanel('files'));
 document.getElementById('backFromTrack').addEventListener('click', () => showPanel('files'));
 
 /** Закрыть выпадающие <details> при клике снаружи */

@@ -1,5 +1,6 @@
 // ── File Manager Panel (DJ-ориентированный список) ──
 import { loadAndPlay } from './player.js';
+import { openFolderPicker } from './filePicker.js';
 
 async function showPanel(name) {
   const { showPanel: _show } = await import('./nav.js');
@@ -15,6 +16,8 @@ export let fsCurrentPath = null;
 let ctxTarget = null;
 let currentEntries = [];
 const selectedPaths = new Set();
+/** Индекс в getDisplayedAudioList() для Shift+клик (как в Finder). */
+let fsSelectionAnchorIdx = -1;
 const analysisByPath = new Map();
 const peaksCache = new Map();
 const waveAbortByPath = new Map();
@@ -284,6 +287,7 @@ export async function fsNavigate(path) {
   fsCurrentPath = data.path;
   currentEntries = data.entries;
   selectedPaths.clear();
+  fsSelectionAnchorIdx = -1;
   if (fsSelectAll) fsSelectAll.checked = false;
   updateSelectionUI();
 
@@ -299,6 +303,55 @@ function isAudioEntry(entry) {
 
 function getAudioEntries(entries = currentEntries) {
   return entries.filter(isAudioEntry);
+}
+
+/** Аудиофайлы в текущем отфильтрованном списке (порядок как на экране). */
+function getDisplayedAudioList() {
+  return getAudioEntries(getDisplayEntries());
+}
+
+function syncFsRowsWithSelection() {
+  if (!fsList) return;
+  fsList.querySelectorAll('.fs-entry').forEach((row) => {
+    const cb = row.querySelector('.fs-check');
+    if (!cb) return;
+    const p = row.dataset.path;
+    const on = selectedPaths.has(p);
+    cb.checked = on;
+    row.classList.toggle('selected', on);
+  });
+  updateSelectionUI();
+}
+
+/** Клик по строке трека: обычный — одно выделение; ⌘/Ctrl — добавить/убрать; Shift — диапазон от якоря. */
+function handleAudioRowSelectClick(e, entry) {
+  if (!isAudioEntry(entry)) return;
+  if (e.target.closest('.fs-mini-wave-wrap')) return;
+
+  const list = getDisplayedAudioList();
+  const idx = list.findIndex((x) => x.path === entry.path);
+  if (idx < 0) return;
+
+  e.preventDefault();
+
+  if (e.metaKey || e.ctrlKey) {
+    if (selectedPaths.has(entry.path)) selectedPaths.delete(entry.path);
+    else selectedPaths.add(entry.path);
+    fsSelectionAnchorIdx = idx;
+  } else if (e.shiftKey) {
+    let a = fsSelectionAnchorIdx;
+    if (a < 0) a = idx;
+    const lo = Math.min(a, idx);
+    const hi = Math.max(a, idx);
+    selectedPaths.clear();
+    for (let i = lo; i <= hi; i++) selectedPaths.add(list[i].path);
+  } else {
+    selectedPaths.clear();
+    selectedPaths.add(entry.path);
+    fsSelectionAnchorIdx = idx;
+  }
+
+  syncFsRowsWithSelection();
 }
 
 async function _preloadCachedAnalysis(entries) {
@@ -578,6 +631,9 @@ function wireRow(row, entry, audio) {
       if (cb.checked) selectedPaths.add(entry.path);
       else selectedPaths.delete(entry.path);
       row.classList.toggle('selected', cb.checked);
+      const list = getDisplayedAudioList();
+      const idx = list.findIndex((x) => x.path === entry.path);
+      if (idx >= 0) fsSelectionAnchorIdx = idx;
       updateSelectionUI();
     });
   }
@@ -590,19 +646,22 @@ function wireRow(row, entry, audio) {
   row.addEventListener('click', e => {
     if (e.target.closest('.fs-check')) return;
     const btn = e.target.closest('[data-action]');
-    if (!btn) return;
-    e.stopPropagation();
-    const action = btn.dataset.action;
-    if (action === 'star') {
-      toggleStarPath(entry.path);
+    if (btn) {
+      e.stopPropagation();
+      const action = btn.dataset.action;
+      if (action === 'star') {
+        toggleStarPath(entry.path);
+        return;
+      }
+      const path = decodeURIComponent(btn.dataset.path || '');
+      const name = btn.dataset.name ? decodeURIComponent(btn.dataset.name) : '';
+      const size = parseInt(btn.dataset.size || '0', 10);
+      if (action === 'play') fsPlayFile(path, name);
+      if (action === 'open') openTrackView({ path, name, size });
+      if (action === 'send') fsSendToSplitter(path);
       return;
     }
-    const path = decodeURIComponent(btn.dataset.path || '');
-    const name = btn.dataset.name ? decodeURIComponent(btn.dataset.name) : '';
-    const size = parseInt(btn.dataset.size || '0', 10);
-    if (action === 'play') fsPlayFile(path, name);
-    if (action === 'open') openTrackView({ path, name, size });
-    if (action === 'send') fsSendToSplitter(path);
+    if (audio) handleAudioRowSelectClick(e, entry);
   });
 
   row.addEventListener('contextmenu', e => {
@@ -626,6 +685,7 @@ function toggleSelectAll(on) {
     if (on) selectedPaths.add(e.path);
     else selectedPaths.delete(e.path);
   });
+  fsSelectionAnchorIdx = on && audio.length ? 0 : -1;
   fsList.querySelectorAll('.fs-check').forEach(cb => { cb.checked = on; });
   fsList.querySelectorAll('.fs-entry').forEach(row => {
     if (row.querySelector('.fs-check')) row.classList.toggle('selected', on);
@@ -761,6 +821,12 @@ function fsSendToSplitter(path) {
 }
 
 async function openTrackView(entry) {
+  if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('files_open_mode') === 'hotcues') {
+    sessionStorage.removeItem('files_open_mode');
+    const { openHotCuesForFile } = await import('./hotCuesPanel.js');
+    await openHotCuesForFile({ path: entry.path, name: entry.name, size: entry.size || 0 });
+    return;
+  }
   const { openTrackView: _open } = await import('./trackView.js');
   _open({ path: entry.path, name: entry.name, size: entry.size || 0 });
   showPanel('track');
@@ -836,12 +902,12 @@ function formatBytes(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** Диалог выбора папки → раздел «Файлы» и переход в каталог. */
+/** Выбор папки в модальном браузере → раздел «Файлы» и переход в каталог. */
 export async function importFolderToFiles() {
-  const res = await fetch('/api/open_folder_dialog');
-  const data = await res.json();
-  if (!data.path) return;
-  const { showPanel } = await import('./nav.js');
-  showPanel('files');
-  await fsNavigate(data.path);
+  openFolderPicker(async (path) => {
+    if (!path) return;
+    const { showPanel } = await import('./nav.js');
+    showPanel('files');
+    await fsNavigate(path);
+  });
 }

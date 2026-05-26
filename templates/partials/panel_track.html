@@ -9,6 +9,7 @@
           </div>
         </div>
         <div class="tv-header-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="tvActHotCues" title="Отдельный режим Hot Cue">🔖 Hot Cues</button>
           <button type="button" class="btn btn-secondary btn-sm" id="tvActSend">⚡ Stem</button>
           <button type="button" class="btn btn-secondary btn-sm" id="tvActFinder">📂 Finder</button>
           <button type="button" class="btn btn-secondary btn-sm" id="tvActCopy">📋 Путь</button>
@@ -18,7 +19,6 @@
       <section class="tv-player-card" aria-label="Воспроизведение">
         <div class="tv-wave-wrap">
           <canvas class="tv-wave-canvas" id="tvWaveCanvas"></canvas>
-          <div class="tv-markers-layer" id="tvMarkersLayer"></div>
           <div class="tv-wave-progress" id="tvProgress"></div>
           <div class="tv-time-row">
             <span id="tvCurrent">0:00</span>
@@ -51,19 +51,6 @@
           <div class="tv-info-block">
             <div class="tv-block-title">Информация</div>
             <div class="tv-info-grid" id="tvInfoGrid"></div>
-          </div>
-          <div class="tv-hotcues-block">
-            <div class="tv-block-title">Hot Cues</div>
-            <div class="tv-hotcues-toolbar">
-              <button type="button" class="btn btn-primary btn-sm" id="tvHotCuesAuto">Расставить автоматически</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="tvHotCuesAdd">+ Cue</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="tvHotCuesClear">Сбросить</button>
-            </div>
-            <div class="tv-hotcues-loading hidden" id="tvHotCuesLoading">
-              <div class="tv-spinner"></div><span>Определяем downbeats и секции...</span>
-            </div>
-            <div class="tv-hotcues-error hidden" id="tvHotCuesError"></div>
-            <div class="tv-hotcues-list" id="tvHotCuesList"></div>
           </div>
         </div>
         <aside class="tv-col tv-col--sidebar">

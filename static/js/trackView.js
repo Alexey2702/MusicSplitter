@@ -5,9 +5,6 @@ import {
   getIsPlaying, getCurrentStemPath, getAudioBuffer, getElapsed, getAnalyser,
   onTick, offTick, onStop, offStop, onLoad, offLoad,
 } from './player.js';
-import {
-  loadHotCuesForTrack, clearHotCuesUI, initHotCuesUI,
-} from './hotCues.js';
 import { logDashboardActivity } from './dashboardActivity.js';
 
 // ── DOM ──
@@ -28,11 +25,14 @@ const tvInfoGrid   = document.getElementById('tvInfoGrid');
 const tvActSend    = document.getElementById('tvActSend');
 const tvActFinder  = document.getElementById('tvActFinder');
 const tvActCopy    = document.getElementById('tvActCopy');
+const tvActHotCues = document.getElementById('tvActHotCues');
 
 // ── Local state (UI only) ──
 let tvCurrentPath = null;
 let tvEqRaf       = null;
 let _pendingFile  = null; // file waiting for load callback
+/** Последний файл, открытый в этой панели (для перехода в Hot Cues) */
+let tvOpenFile = null;
 
 // ── Push analysis data to bottom player bar (inherited, no extra fetch) ──
 export function pushAnalysisToBar(data) {
@@ -103,12 +103,12 @@ onLoad((buffer, path) => {
   tvDuration.textContent = formatTime(buffer.duration);
   _drawTvWaveform(buffer);
   _fillInfo(file.path, file.name, file.size, buffer);
-  loadHotCuesForTrack(file.path, buffer.duration);
   _startEq();
 });
 
 // ── Open track ──
 export function openTrackView(file) {
+  tvOpenFile = file;
   tvCurrentPath = file.path;
   logDashboardActivity(file.path, 'files');
 
@@ -139,7 +139,6 @@ export function openTrackView(file) {
   }
 
   _runAnalysis(file.path);
-  loadHotCuesForTrack(file.path, null);
 
   // Header actions
   tvActSend.onclick   = () => _goSplitter(file.path);
@@ -159,6 +158,12 @@ export function openTrackView(file) {
       import('./nav.js').then(n => n.showPanel('compatible'));
     });
   };
+
+  if (tvActHotCues) {
+    tvActHotCues.onclick = () => {
+      import('./hotCuesPanel.js').then(m => m.openHotCuesForFile(file));
+    };
+  }
 }
 
 // Sync big player UI to current engine state (called when panel becomes visible)
@@ -380,7 +385,6 @@ async function _runAnalysis(path) {
 
 // ── Called by nav.js when panel becomes visible ──
 export function onTrackViewShow() {
-  initHotCuesUI();
   _syncUI();
   const buf = getAudioBuffer();
   if (buf && getCurrentStemPath() === tvCurrentPath) {

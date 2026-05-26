@@ -55,6 +55,10 @@ function _getCtx() {
     audioCtx     = new AudioContext();
     analyserNode = audioCtx.createAnalyser();
     analyserNode.fftSize = 256;
+    // Один gain на всё приложение: иначе при каждом loadAndPlay старый узел оставался подключённым к analyser → наложение звука.
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = parseFloat(volumeSlider?.value ?? 0.8);
+    gainNode.connect(analyserNode);
     analyserNode.connect(audioCtx.destination);
   }
   return audioCtx;
@@ -62,6 +66,10 @@ function _getCtx() {
 
 function _killMedia() {
   cancelAnimationFrame(rafId);
+  if (mediaSource) {
+    try { mediaSource.disconnect(); } catch (e) { /* ignore */ }
+    mediaSource = null;
+  }
   if (mediaEl) {
     mediaEl.pause();
     mediaEl.src = '';
@@ -71,9 +79,15 @@ function _killMedia() {
   isPlaying = false;
 }
 
+/** Остановить вторичные движки (стем-микшер и т.п.) без циклических импортов. */
+function _notifyMainPlayerStarting() {
+  window.dispatchEvent(new CustomEvent('musicai:mainPlayerLoad'));
+}
+
 export async function loadAndPlay(path, name, card) {
   if (isLoadingAudio && _currentStemPath === path) return;
   _killMedia();
+  _notifyMainPlayerStarting();
   isLoadingAudio   = true;
   _currentStemPath = path;
   currentStemCard  = card || null;
@@ -93,18 +107,29 @@ export async function loadAndPlay(path, name, card) {
   const ctx = _getCtx();
   if (ctx.state === 'suspended') await ctx.resume();
 
-  // ── HTMLAudioElement for instant streaming playback ──
-  if (mediaSource) { try { mediaSource.disconnect(); } catch(e){} }
+  import('./trackView.js').then((m) => {
+    m.pushAnalysisToBar(null);
+    if (playlistActive && playlistIndex >= 0 && playlistQueue[playlistIndex]) {
+      const t = playlistQueue[playlistIndex];
+      if (t.bpm != null || t.camelot || t.key) {
+        m.pushAnalysisToBar({
+          bpm: t.bpm,
+          camelot: t.camelot || t.key,
+          key: t.key || '',
+          mode: t.mode || '',
+        });
+      }
+    }
+  });
+
   mediaEl = new Audio();
   mediaEl.crossOrigin = 'anonymous';
   mediaEl.src = '/api/stream?path=' + encodeURIComponent(path);
-  mediaEl.volume = parseFloat(volumeSlider?.value ?? 1);
+  mediaEl.volume = 1;
 
   mediaSource = ctx.createMediaElementSource(mediaEl);
-  gainNode    = ctx.createGain();
-  gainNode.gain.value = parseFloat(volumeSlider?.value ?? 1);
+  gainNode.gain.value = parseFloat(volumeSlider?.value ?? 0.8);
   mediaSource.connect(gainNode);
-  gainNode.connect(analyserNode);
 
   mediaEl.addEventListener('error', () => {
     if (_currentStemPath !== path) return;
@@ -187,6 +212,10 @@ function _setPlayBtn(playing) {
     currentStemCard.textContent = playing ? '⏸' : '▶';
     currentStemCard.classList.toggle('playing', playing);
   }
+  const hcPlay = document.getElementById('hcBtnPlay');
+  if (hcPlay) hcPlay.textContent = playing ? '⏸' : '▶';
+  const tvPlay = document.getElementById('tvBtnPlay');
+  if (tvPlay) tvPlay.textContent = playing ? '⏸' : '▶';
 }
 
 export function pauseAudio() {
@@ -200,6 +229,7 @@ export function pauseAudio() {
 
 export async function resumeAudio() {
   if (isPlaying || !mediaEl) return;
+  if (mediaEl) mediaEl.volume = 1;
   const ctx = _getCtx();
   if (ctx.state === 'suspended') await ctx.resume();
   await mediaEl.play().catch(e => console.error('resume error', e));
@@ -239,6 +269,8 @@ export function setPlaylist(tracks, autoPlay = false) {
 /** Короткий предпросмотр фрагмента без смены основного UI плейлиста (отдельный Audio). */
 export function playSnippet(path, startSec = 0, lengthSec = 7.5) {
   return new Promise(resolve => {
+    pauseAudio();
+    window.dispatchEvent(new CustomEvent('musicai:mainPlayerLoad'));
     const el = new Audio();
     el.src = '/api/stream?path=' + encodeURIComponent(path);
     let finished = false;
@@ -364,7 +396,6 @@ const _barAnalysisDone = new Set();
 function _fetchAnalysisForBar(path) {
   if (_barAnalysisDone.has(path)) return;
   _barAnalysisDone.add(path);
-  import('./trackView.js').then(m => m.pushAnalysisToBar(null));
   fetch('/api/analyze?path=' + encodeURIComponent(path) + '&fast=1')
     .then(r => r.json())
     .then(data => {
@@ -377,6 +408,31 @@ function _fetchAnalysisForBar(path) {
 
 volumeSlider?.addEventListener('input', () => {
   const v = parseFloat(volumeSlider?.value ?? 1);
+  _getCtx();
   if (gainNode) gainNode.gain.value = v;
-  if (mediaEl)  mediaEl.volume = v;
+  if (mediaEl) mediaEl.volume = 1;
+});
+
+/** Не перехватывать пробел в полях ввода и на слайдерах */
+function _keyboardTargetConsumesSpace(el) {
+  if (!el || !(el instanceof Element)) return false;
+  if (el.isContentEditable) return true;
+  const t = el.tagName;
+  if (t === 'TEXTAREA' || t === 'SELECT') return true;
+  if (t === 'INPUT') {
+    const typ = (el.type || '').toLowerCase();
+    if (typ === 'range' || typ === 'color' || typ === 'file') return true;
+    if (typ === 'button' || typ === 'submit' || typ === 'checkbox' || typ === 'radio' || typ === 'reset') return false;
+    return true;
+  }
+  return false;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat) return;
+  if (_keyboardTargetConsumesSpace(e.target)) return;
+  if (!mediaEl || !mediaEl.src) return;
+  e.preventDefault();
+  if (isPlaying) pauseAudio();
+  else void resumeAudio();
 });

@@ -1,12 +1,71 @@
-    <!-- BPM panel -->
-    <div class="panel hidden" id="panel-bpm">
-      <div class="panel-header">
-        <button class="back-btn" id="backFromBpm">← Назад</button>
-        <h2 class="panel-title">♩ BPM & Key</h2>
+    <!-- BPM & Key — пакетный анализ папки -->
+    <div class="panel hidden" id="panel-bpm" style="display:flex;flex-direction:column">
+      <header class="bpm-header">
+        <div class="bpm-header-row">
+          <button type="button" class="back-btn" id="backFromBpm">← Назад</button>
+          <div class="bpm-title-block">
+            <h2 class="bpm-title">♩ BPM & Key</h2>
+            <p class="bpm-sub">Сканирование одной папки: кэш + быстрый анализ, сортировка по BPM и тональности</p>
+          </div>
+        </div>
+      </header>
+
+      <div class="bpm-empty" id="bpmEmpty">
+        <div class="bpm-empty-card">
+          <p class="bpm-empty-title">Выберите папку с треками</p>
+          <p class="bpm-empty-text">Будут показаны аудиофайлы только в этой папке (без подпапок). Дальше можно подтянуть данные из кэша и доанализировать выбранные.</p>
+          <div class="bpm-empty-actions">
+            <button type="button" class="btn btn-primary" id="bpmPickFolder">📂 Открыть папку…</button>
+            <button type="button" class="btn btn-secondary" id="bpmUseMusic">🎵 Папка «Музыка»</button>
+            <button type="button" class="btn btn-secondary" id="bpmGoFiles">📁 Раздел «Файлы»</button>
+          </div>
+        </div>
       </div>
-      <div class="coming-soon">
-        <div class="cs-icon">🚧</div>
-        <p class="cs-title">Скоро</p>
-        <p class="cs-sub">Функция в разработке</p>
+
+      <div class="bpm-workspace hidden" id="bpmWorkspace">
+        <div class="bpm-toolbar">
+          <div class="bpm-toolbar-path">
+            <span class="bpm-path-label">Папка</span>
+            <code class="bpm-path-value" id="bpmRootLabel" title=""></code>
+          </div>
+          <div class="bpm-toolbar-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="bpmPickFolder2">Сменить папку</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="bpmRefresh">↻ Обновить</button>
+            <label class="bpm-sort-wrap">
+              <span>Сортировка</span>
+              <select class="bpm-sort" id="bpmSort">
+                <option value="name">Имя A–Z</option>
+                <option value="name_desc">Имя Z–A</option>
+                <option value="bpm_asc">BPM ↑</option>
+                <option value="bpm_desc">BPM ↓</option>
+                <option value="key">Camelot</option>
+                <option value="date_desc">Дата ↓</option>
+                <option value="date_asc">Дата ↑</option>
+              </select>
+            </label>
+            <label class="bpm-check-all" title="Клик по строке трека: одно выделение. ⌘/Ctrl+клик — добавить или убрать. Shift+клик — диапазон.">
+              <input type="checkbox" id="bpmSelectAll"/>
+              <span>Все</span>
+            </label>
+            <button type="button" class="btn btn-primary btn-sm" id="bpmAnalyze" disabled>♩ Анализ выбранных</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="bpmCompat" disabled>🎯 Совместимость</button>
+            <span class="bpm-progress" id="bpmProgress"></span>
+          </div>
+        </div>
+
+        <div class="bpm-card">
+          <div class="bpm-thead">
+            <span class="bpm-th bpm-th-check"></span>
+            <span class="bpm-th">Имя</span>
+            <span class="bpm-th">BPM</span>
+            <span class="bpm-th">Key</span>
+            <span class="bpm-th">Длит.</span>
+            <span class="bpm-th">Энергия</span>
+            <span class="bpm-th">Размер</span>
+            <span class="bpm-th">Изменён</span>
+            <span class="bpm-th bpm-th-actions"></span>
+          </div>
+          <div class="bpm-tbody" id="bpmTableBody"></div>
+        </div>
       </div>
     </div>

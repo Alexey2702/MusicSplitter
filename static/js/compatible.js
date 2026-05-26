@@ -1,5 +1,6 @@
 // ── Совместимость между выбранными треками (Camelot + BPM) ──
 import { getCurrentStemPath, loadAndPlay, setPlaylist, playPlaylistFrom, playSnippet } from './player.js';
+import { openFilePicker, openFolderPicker } from './filePicker.js';
 
 const CAMELOT_ORDER = [
   '1A', '2A', '3A', '4A', '5A', '6A', '7A', '8A', '9A', '10A', '11A', '12A',
@@ -312,23 +313,21 @@ export function initCompatible() {
 }
 
 async function _addFile() {
-  const res = await fetch('/api/open_file_dialog');
-  const data = await res.json();
-  if (data.path) addTracks([{ path: data.path, name: data.path.split(/[/\\]/).pop() }]);
+  openFilePicker((path) => addTracks([{ path, name: path.split(/[/\\]/).pop() }]));
 }
 
 async function _addFolder() {
-  const res = await fetch('/api/open_folder_dialog');
-  const data = await res.json();
-  if (!data.path) return;
-  const listRes = await fetch('/api/fs/list?path=' + encodeURIComponent(data.path));
-  const listData = await listRes.json();
-  const files = (listData.entries || [])
-    .filter(e => !e.is_dir && AUDIO_RE.test(e.name))
-    .slice(0, 50)
-    .map(e => ({ path: e.path, name: e.name }));
-  addTracks(files);
-  _status(`Добавлено ${files.length} треков (макс. 50)`);
+  openFolderPicker(async (dir) => {
+    if (!dir) return;
+    const listRes = await fetch('/api/fs/list?path=' + encodeURIComponent(dir));
+    const listData = await listRes.json();
+    const files = (listData.entries || [])
+      .filter(e => !e.is_dir && AUDIO_RE.test(e.name))
+      .slice(0, 50)
+      .map(e => ({ path: e.path, name: e.name }));
+    addTracks(files);
+    _status(`Добавлено ${files.length} треков (макс. 50)`);
+  });
 }
 
 async function _importFromFiles() {

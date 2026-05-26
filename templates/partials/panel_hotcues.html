@@ -1,12 +1,74 @@
-    <!-- Hot Cues intro panel -->
-    <div class="panel hidden" id="panel-hotcues">
-      <div class="panel-header">
-        <button class="back-btn" id="backFromHotcues">← Назад</button>
-        <h2 class="panel-title">🔖 Hot Cues</h2>
+    <!-- Hot Cues — кокпит: единая рабочая зона -->
+    <div class="panel hidden" id="panel-hotcues" style="display:flex;flex-direction:column">
+      <header class="hc-header">
+        <div class="hc-header-main">
+          <button type="button" class="back-btn" id="backFromHotcues">← Назад</button>
+          <div class="hc-title-stack">
+            <h2 class="hc-panel-title">🔖 Hot Cues</h2>
+            <p class="hc-panel-sub">Метки по фразам и сильным долям: слушайте, правьте на волне и с клавиатуры</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="hcPickFile">📂 Выбрать файл</button>
+      </header>
+
+      <div class="hc-empty-state" id="hcEmptyState">
+        <p class="hc-empty-title">Нет загруженного трека</p>
+        <p class="hc-empty-text">Нажмите «Выбрать файл» и откройте аудио из раздела «Файлы», либо откройте трек в режиме «Трек» и перейдите сюда кнопкой «Hot Cues».</p>
+        <button type="button" class="btn btn-secondary" id="hcEmptyGoFiles">Открыть файлы</button>
       </div>
-      <div class="feature-intro">
-        <p>Откройте трек из раздела «Файлы», затем нажмите <strong>Расставить автоматически</strong> в Track View.</p>
-        <p class="feature-intro-sub">Метки ставятся по downbeat и структурным секциям (Intro, Drop, Break…). После — редактируйте время и подписи вручную.</p>
-        <button class="btn btn-primary" id="hotcuesGoFiles">Открыть файлы</button>
+
+      <div class="hc-main-body hidden" id="hcMainBody">
+        <div class="hc-cockpit">
+          <div class="hc-cockpit-main">
+            <div class="hc-wave-zone">
+              <div class="tv-wave-wrap hc-wave-wrap" id="hcWaveWrap">
+                <canvas class="tv-wave-canvas" id="hcWaveCanvas"></canvas>
+                <div class="tv-markers-layer hc-markers-layer" id="hcMarkersLayer"></div>
+                <div class="tv-wave-progress" id="hcProgress"></div>
+                <div class="tv-time-row hc-time-row">
+                  <span id="hcCurrent" class="hc-mono">0:00</span>
+                  <span id="hcDuration" class="hc-mono">0:00</span>
+                </div>
+              </div>
+              <p class="hc-wave-hint" id="hcWaveHint" aria-live="polite">
+                <strong>Волна:</strong> клик — перемотка · <kbd>Shift</kbd>+клик — метка в этой точке
+                <span class="hc-wave-hint-sep">·</span>
+                <strong>Клавиши:</strong> <kbd>Пробел</kbd> пауза · <kbd>M</kbd> метка на позиции · <kbd>←</kbd><kbd>→</kbd> −5 с / +5 с
+              </p>
+            </div>
+            <div class="hc-transport-bar" aria-label="Управление воспроизведением">
+              <div class="hc-transport-cluster">
+                <button type="button" class="hc-tbtn" id="hcBtnBack10" title="-10 с">«10</button>
+                <button type="button" class="hc-tbtn hc-tbtn--stop" id="hcBtnStop" title="Стоп">⏹</button>
+                <button type="button" class="hc-tbtn hc-tbtn-play" id="hcBtnPlay" title="Play / Pause">▶</button>
+                <button type="button" class="hc-tbtn" id="hcBtnFwd10" title="+10 с">10»</button>
+              </div>
+              <div class="hc-transport-volume">
+                <span class="hc-vol-ico" aria-hidden="true">🔊</span>
+                <input type="range" class="volume-slider hc-volume-slider" id="hcVolume" min="0" max="1" step="0.01" value="1" aria-label="Громкость"/>
+                <span class="hc-vol-val hc-mono" id="hcVolumeVal">100%</span>
+              </div>
+            </div>
+          </div>
+          <aside class="hc-cockpit-side">
+            <div class="hc-track-line">
+              <span class="hc-track-label">Трек</span>
+              <strong class="hc-track-name" id="hcTitle">—</strong>
+              <p class="hc-track-path" id="hcMeta" title=""></p>
+            </div>
+            <div class="hc-side-tools">
+              <div class="hc-btn-group" role="group" aria-label="Авто и ручные метки">
+                <button type="button" class="hc-group-btn hc-group-btn--primary" id="hcHotCuesAuto" title="Анализ структуры и downbeat (до 8 точек)">Авто-метки</button>
+                <button type="button" class="hc-group-btn" id="hcHotCuesAdd" title="Метка в текущей позиции плеера (клавиша M)">Метка</button>
+              </div>
+              <button type="button" class="hc-clear-btn" id="hcHotCuesClear" title="Удалить все метки этого трека">Сбросить метки</button>
+            </div>
+            <div class="tv-hotcues-loading hidden" id="hcHotCuesLoading">
+              <div class="tv-spinner"></div><span>Анализ для авто-меток…</span>
+            </div>
+            <div class="tv-hotcues-error hidden" id="hcHotCuesError"></div>
+            <div class="tv-hotcues-list hc-pad-list" id="hcHotCuesList"></div>
+          </aside>
+        </div>
       </div>
     </div>

@@ -86,9 +86,12 @@ def _snap_downbeat(t, downbeat_times, beat_times, max_shift=0.35):
         return float(t)
     idx = int(np.argmin(np.abs(pool - t)))
     snapped = float(pool[idx])
-    beat_period = 60.0 / 120.0
     if len(beat_times) > 1:
-        beat_period = float(np.median(np.diff(beat_times[: min(50, len(beat_times))])))
+        diffs = np.diff(beat_times[: min(64, len(beat_times))])
+        diffs = diffs[diffs > 0.02]
+        beat_period = float(np.median(diffs)) if len(diffs) else 60.0 / 120.0
+    else:
+        beat_period = 60.0 / 120.0
     if abs(snapped - t) <= beat_period * 4 * max_shift:
         return snapped
     return float(t)
@@ -200,8 +203,9 @@ def _select_spread(candidates, duration, max_cues, min_gap, bpm):
     if not candidates:
         return []
 
-    bar_sec = 4 * (60.0 / max(bpm, 60))
-    min_gap = max(min_gap, bar_sec * 8)
+    bar_sec = 60.0 / max(bpm, 60)
+    # Не раздувать min_gap второй раз — иначе метки слипаются к Intro/Drop и «ломают» шкалу
+    min_gap = max(float(min_gap), bar_sec * 6, duration / (max_cues + 3) * 0.45)
 
     # Дедуп по времени
     by_time = {}
@@ -299,8 +303,8 @@ def detect_hot_cues(path: str, max_cues: int = 8) -> dict:
         y, sr, duration, downbeat_times, beat_times, rms, rms_times,
     )
 
-    bar_sec = 4 * (60.0 / max(bpm, 60))
-    min_gap = max(bar_sec * 4, duration / (max_cues + 1) * 0.65)
+    bar_sec = 60.0 / max(bpm, 60)
+    min_gap = max(bar_sec * 8, duration / (max_cues + 2) * 0.5)
 
     picked = _select_spread(candidates, duration, max_cues, min_gap, bpm)
 

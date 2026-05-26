@@ -1,5 +1,5 @@
-// ── Custom File Picker Modal ──
-import { loadAndPlay, stemIcons, getCurrentStemPath, getIsPlaying, pauseAudio } from './player.js';
+// ── Custom File Picker Modal (файлы и папки — тот же UI, что в Stems) ──
+import { loadAndPlay, getCurrentStemPath, getIsPlaying, pauseAudio } from './player.js';
 
 const overlay   = document.getElementById('filePickerOverlay');
 const closeBtn  = document.getElementById('filePickerClose');
@@ -14,11 +14,29 @@ let pickerCurrentPath = null;
 let pickerSelected    = null;
 let onPickCallback    = null;
 let searchTimer       = null;
+/** @type {'file' | 'folder'} */
+let pickMode = 'file';
 
 export function openFilePicker(callback) {
+  pickMode = 'file';
   onPickCallback = callback;
   pickerSelected = null;
+  openBtn.textContent = 'Открыть';
   openBtn.disabled = true;
+  searchEl.classList.remove('hidden');
+  searchEl.value = '';
+  overlay.classList.remove('hidden');
+  pickerNavigate(null);
+}
+
+/** Выбор папки через тот же модальный браузер (без нативного диалога). */
+export function openFolderPicker(callback) {
+  pickMode = 'folder';
+  onPickCallback = callback;
+  pickerSelected = null;
+  openBtn.textContent = 'Выбрать папку';
+  openBtn.disabled = true;
+  searchEl.classList.add('hidden');
   searchEl.value = '';
   overlay.classList.remove('hidden');
   pickerNavigate(null);
@@ -35,14 +53,22 @@ cancelBtn.addEventListener('click', closePicker);
 overlay.addEventListener('click', e => { if (e.target === overlay) closePicker(); });
 
 openBtn.addEventListener('click', () => {
+  if (pickMode === 'folder') {
+    if (pickerCurrentPath && onPickCallback) {
+      onPickCallback(pickerCurrentPath);
+      closePicker();
+    }
+    return;
+  }
   if (pickerSelected && onPickCallback) {
     onPickCallback(pickerSelected);
     closePicker();
   }
 });
 
-// Search inside picker
+// Search inside picker (только режим файла)
 searchEl.addEventListener('input', () => {
+  if (pickMode === 'folder') return;
   clearTimeout(searchTimer);
   const q = searchEl.value.trim();
   if (!q) { pickerNavigate(pickerCurrentPath); return; }
@@ -71,8 +97,12 @@ async function pickerNavigate(path) {
 
   pickerCurrentPath = data.path;
   pickerSelected    = null;
-  openBtn.disabled  = true;
-  searchEl.value    = '';
+  if (pickMode === 'folder') {
+    openBtn.disabled = !pickerCurrentPath;
+  } else {
+    openBtn.disabled = true;
+  }
+  if (pickMode === 'file') searchEl.value = '';
 
   // Breadcrumb
   breadEl.innerHTML = '';
@@ -99,7 +129,10 @@ async function pickerNavigate(path) {
   // List
   listEl.innerHTML = '';
   if (!data.entries.length) {
-    listEl.innerHTML = '<div class="picker-empty">Папка пуста</div>';
+    const hint = pickMode === 'folder'
+      ? '<div class="picker-empty">Папка пуста. Можно выбрать её кнопкой «Выбрать папку».</div>'
+      : '<div class="picker-empty">Папка пуста</div>';
+    listEl.innerHTML = hint;
     return;
   }
 
@@ -107,22 +140,24 @@ async function pickerNavigate(path) {
 }
 
 function renderPickerRow(entry, canNavigate) {
-  const isAudio = /\.(mp3|wav|flac|aiff|m4a|ogg)$/i.test(entry.name);
+  const isAudio = /\.(mp3|wav|flac|aiff|aif|m4a|ogg|opus)$/i.test(entry.name);
   const icon    = entry.is_dir ? '📁' : (isAudio ? '🎵' : fileIcon(entry.name));
 
   const row = document.createElement('div');
   row.className = 'picker-row' + (entry.is_dir ? ' is-dir' : '');
+  if (pickMode === 'folder' && !entry.is_dir) row.classList.add('picker-row-muted');
   if (!entry.is_dir) row.dataset.path = entry.path;
 
+  const showPlay = pickMode === 'file' && isAudio && !entry.is_dir;
   row.innerHTML = `
     <span class="picker-row-icon">${icon}</span>
     <span class="picker-row-name">${entry.name}</span>
     <span class="picker-row-size">${entry.is_dir ? '' : formatBytes(entry.size)}</span>
-    ${isAudio && !entry.is_dir ? `<button class="picker-play-btn" data-path="${entry.path}" data-name="${entry.name}" title="Прослушать">▶</button>` : ''}
+    ${showPlay ? `<button class="picker-play-btn" data-path="${entry.path}" data-name="${entry.name}" title="Прослушать">▶</button>` : ''}
   `;
 
   // Select file
-  if (!entry.is_dir) {
+  if (!entry.is_dir && pickMode === 'file') {
     row.addEventListener('click', e => {
       if (e.target.closest('.picker-play-btn')) return;
       document.querySelectorAll('.picker-row.selected').forEach(r => r.classList.remove('selected'));
@@ -143,10 +178,12 @@ function renderPickerRow(entry, canNavigate) {
   // Navigate into folder
   if (entry.is_dir && canNavigate) {
     row.addEventListener('dblclick', () => pickerNavigate(entry.path));
-    row.addEventListener('click', () => {
-      document.querySelectorAll('.picker-row.selected').forEach(r => r.classList.remove('selected'));
-      row.classList.add('selected');
-    });
+    if (pickMode === 'file') {
+      row.addEventListener('click', () => {
+        document.querySelectorAll('.picker-row.selected').forEach(r => r.classList.remove('selected'));
+        row.classList.add('selected');
+      });
+    }
   }
 
   // Play preview

@@ -7,8 +7,9 @@ import './fileManager.js';
 import './search.js';
 import './filePicker.js';
 import './trackView.js';
-import './hotCues.js';
+import './hotCuesPanel.js';
 import './compatible.js';
+import './bpmMode.js';
 
 initDashboard();
 refreshDashboard();

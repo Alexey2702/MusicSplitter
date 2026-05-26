@@ -1,7 +1,7 @@
 // ── Stem Splitter ──
 import { state } from './state.js';
-import { stemIcons } from './player.js';
-import { openFilePicker } from './filePicker.js';
+import { stemIcons, pauseAudio } from './player.js';
+import { openFilePicker, openFolderPicker } from './filePicker.js';
 import { logDashboardActivity } from './dashboardActivity.js';
 
 const dropZone           = document.getElementById('dropZone');
@@ -26,12 +26,6 @@ const stemsWorkHero      = document.getElementById('stemsWorkHero');
 const stemsHeroDrop      = document.getElementById('stemsHeroDrop');
 const stemsWorkPending   = document.getElementById('stemsWorkPending');
 const stemsPendingName   = document.getElementById('stemsPendingName');
-const stemsQueueList     = document.getElementById('stemsQueueList');
-const stemsQueueEmpty    = document.getElementById('stemsQueueEmpty');
-const saveModal          = document.getElementById('saveModal');
-const saveDirInput       = document.getElementById('saveDir');
-const btnPickSaveFolder  = document.getElementById('btnPickSaveFolder');
-const btnSaveNow         = document.getElementById('btnSaveNow');
 
 const STEM_LABELS = {
   vocals: 'Вокал',
@@ -49,51 +43,12 @@ const STEM_WAVE_RGB = {
   instrumental: '148,163,184',
 };
 
-let _queueItems = [];
-let _activeQueueId = null;
+/** Текущий открытый в микшере результат (BPM/Key, экспорт). */
+let _stemsSession = { dir: null, mode: null, inputPath: null };
 
 function _shortName(path) {
   const p = (path || '').replace(/\\/g, '/').split('/');
   return p[p.length - 1] || '—';
-}
-
-function _queueRender() {
-  if (!stemsQueueList) return;
-  stemsQueueEmpty.classList.toggle('hidden', _queueItems.length > 0);
-  stemsQueueList.innerHTML = _queueItems.map((it) => {
-    const active = it.id === _activeQueueId && it.status === 'processing';
-    const statusText =
-      it.status === 'queued' ? 'В очереди'
-      : it.status === 'processing' ? (it.pct != null ? `Обработка ${it.pct}%` : 'Обработка…')
-      : it.status === 'done' ? 'Готово'
-      : it.status === 'error' ? (it.error || 'Ошибка')
-      : it.status;
-    const pctHtml = it.status === 'processing' && it.pct != null
-      ? `<span class="stems-queue-pct">${it.pct}%</span>` : '';
-    return `<li class="stems-queue-item${active ? ' is-active' : ''}" data-qid="${it.id}">
-      <span class="stems-queue-name">${escapeHtml(it.name)}</span>
-      ${pctHtml}
-      <span class="stems-queue-status">${escapeHtml(statusText)}</span>
-    </li>`;
-  }).join('');
-}
-
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function _queueTrim(max = 12) {
-  _queueItems = _queueItems.slice(0, max);
-}
-
-function _queueUpdate(id, patch) {
-  const it = _queueItems.find((x) => x.id === id);
-  if (it) Object.assign(it, patch);
-  _queueRender();
 }
 
 function _refreshWorkspace() {
@@ -138,7 +93,7 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
     document.querySelectorAll('#panel-stems .mode-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.currentMode = btn.dataset.mode;
-    outputCard.classList.toggle('hidden', state.currentMode === '2stem');
+    outputCard.classList.add('hidden');
     updateSeparateBtn();
   });
 });
@@ -154,19 +109,16 @@ btnClearFile.addEventListener('click', () => {
   _refreshWorkspace();
 });
 
-btnPickFolder.addEventListener('click', async () => {
-  const res = await fetch('/api/open_folder_dialog');
-  const data = await res.json();
-  if (data.path) {
-    state.outputDir = data.path;
-    outputDirInput.value = data.path;
+btnPickFolder.addEventListener('click', () => {
+  openFolderPicker((path) => {
+    state.outputDir = path;
+    outputDirInput.value = path;
     updateSeparateBtn();
-  }
+  });
 });
 
 function updateSeparateBtn() {
-  const needsDir = state.currentMode === '4stem';
-  btnSeparate.disabled = !(state.selectedFile && (!needsDir || state.outputDir));
+  btnSeparate.disabled = !state.selectedFile;
 }
 
 export function setFile(path) {
@@ -177,10 +129,6 @@ export function setFile(path) {
   filePathEl.textContent = path;
   dropZone.classList.add('hidden');
   fileInfo.classList.remove('hidden');
-  if (!state.outputDir && state.currentMode === '4stem') {
-    state.outputDir = parts.slice(0, -1).join('/') + '/stems_output';
-    outputDirInput.value = state.outputDir;
-  }
   updateSeparateBtn();
   _refreshWorkspace();
 }
@@ -195,7 +143,7 @@ function _resetSeparateUi() {
   progressMsg?.classList.add('hidden');
   _setSeparateProgress(0);
   btnSeparateText.textContent = 'Разделить трек';
-  btnSeparate.disabled = !(state.selectedFile && (state.currentMode === '2stem' || state.outputDir));
+  btnSeparate.disabled = !state.selectedFile;
 }
 
 btnSeparate.addEventListener('click', async () => {
@@ -212,19 +160,10 @@ btnSeparate.addEventListener('click', async () => {
   progressPct.textContent = '0%';
   progressStage.textContent = 'Запуск…';
 
-  const qid = Date.now();
-  _activeQueueId = qid;
-  _queueItems.unshift({
-    id: qid,
-    name: _shortName(state.selectedFile),
-    status: 'processing',
-    pct: 0,
-  });
-  _queueTrim(12);
-  _queueRender();
+  const separateRunMode = state.currentMode;
+  const separateRunInput = state.selectedFile;
 
   const body = { input_path: state.selectedFile, mode: state.currentMode };
-  if (state.currentMode === '4stem') body.output_dir = state.outputDir;
 
   const res = await fetch('/api/separate', {
     method: 'POST',
@@ -234,14 +173,12 @@ btnSeparate.addEventListener('click', async () => {
   const data = await res.json();
   if (data.error) {
     showError(data.error);
-    _queueUpdate(qid, { status: 'error', error: data.error });
-    _activeQueueId = null;
     return;
   }
-  startPolling(qid);
+  startPolling(separateRunMode, separateRunInput);
 });
 
-function startPolling(queueId) {
+function startPolling(mode, inputPath) {
   state.progressInterval = setInterval(async () => {
     const res = await fetch('/api/progress');
     const s = await res.json();
@@ -250,23 +187,11 @@ function startPolling(queueId) {
     progressPct.textContent = `${pct}%`;
     progressStage.textContent = stageLabel(s.stage);
     if (s.message) progressMsg.textContent = s.message;
-    _queueUpdate(queueId, { pct: Math.round(pct), status: 'processing' });
 
     if (s.done) {
       clearInterval(state.progressInterval);
-      _activeQueueId = null;
       if (s.error) {
         showError(s.error);
-        _queueUpdate(queueId, { status: 'error', error: s.error });
-      } else if (s.needs_save) {
-        progressStage.textContent = 'Готово — выбери папку';
-        _setSeparateProgress(100);
-        progressPct.textContent = '100%';
-        btnSeparateText.textContent = 'Разделить трек';
-        btnSeparate.disabled = false;
-        stemsSeparateWrap?.classList.remove('is-processing');
-        saveModal.classList.remove('hidden');
-        _queueUpdate(queueId, { status: 'done', pct: 100 });
       } else {
         _setSeparateProgress(100);
         progressPct.textContent = '100%';
@@ -274,9 +199,8 @@ function startPolling(queueId) {
         btnSeparateText.textContent = 'Разделить трек';
         btnSeparate.disabled = false;
         stemsSeparateWrap?.classList.remove('is-processing');
-        const outDir = s.output_dir || state.outputDir;
-        _queueUpdate(queueId, { status: 'done', pct: 100, dir: outDir });
-        loadStems(outDir);
+        const outDir = s.output_dir;
+        if (outDir) loadStems(outDir, { mode, inputPath });
       }
     }
   }, 600);
@@ -293,46 +217,66 @@ function stageLabel(stage) {
   return map[stage] || stage || '…';
 }
 
-btnPickSaveFolder.addEventListener('click', async () => {
-  const res = await fetch('/api/open_folder_dialog');
-  const data = await res.json();
-  if (data.path) {
-    saveDirInput.value = data.path;
-    btnSaveNow.disabled = false;
-  }
-});
-
-btnSaveNow.addEventListener('click', async () => {
-  const dir = saveDirInput.value;
+async function saveStemsExportToFolder(dir) {
   if (!dir) return;
-  btnSaveNow.disabled = true;
-  btnSaveNow.textContent = 'Сохранение…';
+  const prev = { ..._stemsSession };
   const res = await fetch('/api/save_two_stems', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ output_dir: dir }),
   });
   const data = await res.json();
-  saveModal.classList.add('hidden');
-  btnSaveNow.textContent = 'Сохранить';
-  btnSaveNow.disabled = true;
-  saveDirInput.value = '';
   if (data.error) {
     showError(data.error);
     return;
   }
-  loadStems(dir);
-});
+  loadStems(data.dir, {
+    mode: prev.mode || state.currentMode,
+    inputPath: prev.inputPath,
+  });
+}
 
-function loadStems(dir) {
-  fetch('/api/stems_list?dir=' + encodeURIComponent(dir) + '&mode=' + state.currentMode)
+function loadStems(dir, ctx = {}) {
+  const stemMode = ctx.mode || state.currentMode;
+  const inputPath = ctx.inputPath != null ? ctx.inputPath : state.selectedFile;
+  _stemsSession = { dir, mode: stemMode, inputPath };
+
+  fetch('/api/stems_list?dir=' + encodeURIComponent(dir) + '&mode=' + encodeURIComponent(stemMode))
     .then((r) => r.json())
-    .then((data) => {
-      _buildMixer(data.stems, dir);
+    .then((data) => _buildMixer(data.stems, dir, !!data.export_pending, { stemMode, inputPath }))
+    .then(() => {
       stemsResult.classList.remove('hidden');
       if (stemsEmpty) stemsEmpty.classList.add('hidden');
       _refreshWorkspace();
     });
+}
+
+async function _refreshStemsSessionMeta(inputPath) {
+  const wrap = document.getElementById('smxSessionMeta');
+  const bpmEl = document.getElementById('smxMetaBpm');
+  const keyEl = document.getElementById('smxMetaKey');
+  if (!wrap || !bpmEl || !keyEl) return;
+  if (!inputPath) {
+    bpmEl.textContent = '—';
+    keyEl.textContent = '—';
+    wrap.classList.add('smx-session-meta--empty');
+    return;
+  }
+  wrap.classList.remove('smx-session-meta--empty');
+  bpmEl.textContent = '…';
+  keyEl.textContent = '…';
+  try {
+    const r = await fetch('/api/analyze?path=' + encodeURIComponent(inputPath) + '&fast=1');
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    bpmEl.textContent = d.bpm != null ? `${Math.round(d.bpm)} BPM` : '—';
+    keyEl.textContent = d.camelot || '—';
+    wrap.classList.remove('smx-session-meta--empty');
+  } catch {
+    bpmEl.textContent = '—';
+    keyEl.textContent = '—';
+    wrap.classList.add('smx-session-meta--empty');
+  }
 }
 
 const _mixer = {
@@ -412,6 +356,11 @@ function _resetMixerUI() {
   if (btn) btn.textContent = '▶';
 }
 
+window.addEventListener('musicai:mainPlayerLoad', () => {
+  _stopMixer();
+  _resetMixerUI();
+});
+
 function _updateSolo() {
   const hasSolo = _mixer.tracks.some((t) => t.soloed);
   _mixer.tracks.forEach((t) => {
@@ -488,7 +437,9 @@ function _redrawAllStemWaves() {
   });
 }
 
-async function _buildMixer(stems, dir) {
+async function _buildMixer(stems, dir, exportPending = false, opts = {}) {
+  const stemMode = opts.stemMode || state.currentMode;
+  const inputPath = opts.inputPath;
   const mixer = document.getElementById('stemsMixer');
   mixer.innerHTML = '';
   _stopMixer();
@@ -517,6 +468,11 @@ async function _buildMixer(stems, dir) {
         <button type="button" data-smx-view="shade">Спектр-стиль</button>
       </div>
     </div>
+    <div class="smx-session-meta" id="smxSessionMeta">
+      <span class="smx-meta-chip smx-meta-bpm" id="smxMetaBpm">—</span>
+      <span class="smx-meta-sep" aria-hidden="true">·</span>
+      <span class="smx-meta-chip smx-meta-key" id="smxMetaKey">—</span>
+    </div>
     <div class="smx-export-wrap">
       <a class="btn btn-primary smx-export-zip" id="smxZip" href="#">Скачать всё (ZIP)</a>
       <button type="button" class="btn btn-ghost btn-sm smx-export-open" id="smxOpenDir">Показать в папке</button>
@@ -525,7 +481,26 @@ async function _buildMixer(stems, dir) {
   mixer.appendChild(toolbar);
 
   const zipA = toolbar.querySelector('#smxZip');
-  zipA.href = `/api/stems_zip?dir=${encodeURIComponent(dir)}&mode=${encodeURIComponent(state.currentMode)}`;
+  zipA.href = `/api/stems_zip?dir=${encodeURIComponent(dir)}&mode=${encodeURIComponent(stemMode)}`;
+
+  const exportWrap = toolbar.querySelector('.smx-export-wrap');
+  if (exportPending && exportWrap) {
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-secondary btn-sm smx-save-folder';
+    saveBtn.id = 'smxSaveToFolder';
+    const is2 = stemMode === '2stem';
+    saveBtn.textContent = is2 ? '💾 Сохранить WAV в папку…' : '💾 Сохранить стемы в папку…';
+    saveBtn.title = is2
+      ? 'Скопировать vocals.wav и instrumental.wav с сервера в выбранную папку'
+      : 'Скопировать 4 WAV (drums, bass, other, vocals) в выбранную папку';
+    exportWrap.insertBefore(saveBtn, exportWrap.firstChild);
+    saveBtn.addEventListener('click', () => {
+      openFolderPicker((folder) => {
+        if (folder) saveStemsExportToFolder(folder);
+      });
+    });
+  }
 
   toolbar.querySelector('#smxOpenDir').addEventListener('click', () => {
     const first = _mixer.tracks[0];
@@ -691,11 +666,14 @@ async function _buildMixer(stems, dir) {
       _stopMixer();
       e.target.textContent = '▶';
     } else {
+      pauseAudio();
       if (ctx.state === 'suspended') ctx.resume();
       _startMixerFrom(_mixer.seekOff);
       e.target.textContent = '⏸';
     }
   });
+
+  await _refreshStemsSessionMeta(inputPath ?? null);
 }
 
 function showError(msg) {
@@ -712,5 +690,4 @@ function showError(msg) {
 
 window.openStem = (path) => fetch('/api/open_stem?path=' + encodeURIComponent(path));
 
-_queueRender();
 _refreshWorkspace();
