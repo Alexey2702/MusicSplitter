@@ -2,6 +2,14 @@
 
 #panel-files {
   min-height: 0;
+  overflow: hidden;
+  padding: 24px 14px 14px;
+}
+
+#panel-files .panel-header {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+  padding: 0 26px;
 }
 
 @media (max-width: 960px) {
@@ -26,6 +34,7 @@
   gap: 14px;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   padding: 0 14px 14px;
 }
 
@@ -118,6 +127,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   gap: 10px;
 }
 
@@ -227,9 +237,22 @@
 }
 
 .fs-list {
+  overflow-x: hidden;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
   background: var(--bg2);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg4) transparent;
+}
+
+.fs-list::-webkit-scrollbar { width: 6px; }
+.fs-list::-webkit-scrollbar-thumb {
+  background: var(--bg4);
+  border-radius: 3px;
 }
 
 .fs-empty {

@@ -1,9 +1,11 @@
+import os
+import argparse
+
 import webview
 import threading
 import time
 import random
 from flask import Flask, request, jsonify, render_template
-import os
 import json
 import shutil
 import tempfile
@@ -40,15 +42,15 @@ import threading as _threading
 
 _CACHE_PATH = os.path.join(os.path.dirname(__file__), '.analysis_cache.json')
 _cache_lock = _threading.Lock()
-# librosa/numpy при параллельных вызовах из потоков Werkzeug на macOS могут дать SIGBUS
-_waveform_lock = _threading.Lock()
+# librosa/numpy/essentia при параллельных вызовах из потоков Werkzeug на macOS → SIGBUS
+_audio_native_lock = _threading.Lock()
 _KEY_STRENGTH_THRESHOLD = 0.75  # re-analyze if confidence below this
 
 _DASH_ACTIVITY_PATH = os.path.join(os.path.dirname(__file__), '.dashboard_activity.json')
 _activity_lock = _threading.Lock()
 APP_VERSION = '1.0.0'
 # Версия статики (CSS/JS) для сброса кэша при изменениях в static/
-ASSET_VERSION = 35
+ASSET_VERSION = 40
 
 _DJ_TIPS = [
     'Пробел в плеере — воспроизведение / пауза; удобно для быстрого превью трека.',
@@ -125,12 +127,16 @@ def favicon():
 
 @flask_app.route('/api/separate', methods=['POST'])
 def separate():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     input_path = data.get('input_path')
     output_dir = data.get('output_dir')   # игнорируется: 2/4 stem пишут во временный каталог
     mode = data.get('mode', '4stem')      # '4stem' или '2stem'
 
-    if not input_path or not os.path.exists(input_path):
+    if not input_path:
+        return jsonify({"error": "Файл не указан"}), 400
+    if not os.path.isabs(input_path):
+        return jsonify({"error": "Нужен полный путь к файлу — выберите через «Выбрать» или перетащите снова"}), 400
+    if not os.path.exists(input_path):
         return jsonify({"error": "Файл не найден"}), 400
 
     if separation_state["running"]:
@@ -273,6 +279,32 @@ def open_stem():
     return jsonify({"ok": True})
 
 AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.aiff', '.aif', '.m4a', '.ogg', '.opus'}
+
+_STAGED_DIR = os.path.join(tempfile.gettempdir(), 'musicai_staged')
+os.makedirs(_STAGED_DIR, exist_ok=True)
+
+
+@flask_app.route('/api/stage_file', methods=['POST'])
+def stage_file():
+    """Сохранить файл из drag-and-drop (WKWebView не отдаёт полный путь)."""
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return jsonify({'error': 'Нет файла'}), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in AUDIO_EXTS:
+        return jsonify({'error': f'Формат не поддерживается: {ext or "?"}'}), 400
+    fd, dest = tempfile.mkstemp(suffix=ext, prefix='musicai_', dir=_STAGED_DIR)
+    os.close(fd)
+    try:
+        f.save(dest)
+    except Exception as e:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        return jsonify({'error': str(e)}), 500
+    return jsonify({'path': dest, 'name': os.path.basename(f.filename)})
+
 
 @flask_app.route('/api/fs/list')
 def fs_list():
@@ -554,7 +586,8 @@ def _enrich_analysis_result(path, result):
     out = dict(result)
     if not out.get('duration'):
         try:
-            out['duration'] = float(librosa.get_duration(path=path))
+            with _audio_native_lock:
+                out['duration'] = float(librosa.get_duration(path=path))
         except Exception:
             out['duration'] = 0.0
     e = out.get('energy')
@@ -584,135 +617,142 @@ def _analyze_path(path, fast=False):
         out['cached'] = True
         return out
 
-    sr = 22050 if fast else 44100
-    y, sr = librosa.load(path, sr=sr, mono=True, duration=75 if fast else None)
-    peak = np.max(np.abs(y))
-    if peak > 0:
-        y = y / peak * 0.9
+    with _audio_native_lock:
+        cached = _cache_get(path)
+        if cached:
+            out = {k: v for k, v in cached.items() if not k.startswith('_')}
+            out['cached'] = True
+            return out
 
-    total = len(y)
-    if fast:
-        mid = total // 2
-        half = int(30 * sr)
-        y_mid = y[max(0, mid - half): min(total, mid + half)]
-    else:
-        start = int(total * 0.20)
-        end   = int(total * 0.80)
-        y_mid = y[start:end]
-    audio = y_mid.astype(np.float32)
+        sr = 22050 if fast else 44100
+        y, sr = librosa.load(path, sr=sr, mono=True, duration=75 if fast else None)
+        peak = np.max(np.abs(y))
+        if peak > 0:
+            y = y / peak * 0.9
 
-    if fast and HAS_ESSENTIA:
-        bpm = round(float(es.PercivalBpmEstimator(sampleRate=sr)(audio)))
-        if bpm < 60 or bpm > 200:
+        total = len(y)
+        if fast:
+            mid = total // 2
+            half = int(30 * sr)
+            y_mid = y[max(0, mid - half): min(total, mid + half)]
+        else:
+            start = int(total * 0.20)
+            end   = int(total * 0.80)
+            y_mid = y[start:end]
+        audio = y_mid.astype(np.float32)
+
+        if fast and HAS_ESSENTIA:
+            bpm = round(float(es.PercivalBpmEstimator(sampleRate=sr)(audio)))
+            if bpm < 60 or bpm > 200:
+                onset_env = librosa.onset.onset_strength(y=y_mid, sr=sr)
+                bpm = round(float(np.atleast_1d(librosa.feature.tempo(onset_envelope=onset_env, sr=sr))[0]))
+            key_note, scale, strength = es.KeyExtractor(profileType='edma', sampleRate=sr)(audio)
+            strength = float(strength)
+        elif fast:
             onset_env = librosa.onset.onset_strength(y=y_mid, sr=sr)
             bpm = round(float(np.atleast_1d(librosa.feature.tempo(onset_envelope=onset_env, sr=sr))[0]))
-        key_note, scale, strength = es.KeyExtractor(profileType='edma', sampleRate=sr)(audio)
-        strength = float(strength)
-    elif fast:
-        onset_env = librosa.onset.onset_strength(y=y_mid, sr=sr)
-        bpm = round(float(np.atleast_1d(librosa.feature.tempo(onset_envelope=onset_env, sr=sr))[0]))
-        chroma = librosa.feature.chroma_cqt(y=y_mid, sr=sr)
-        chroma_mean = chroma.mean(axis=1)
-        notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
-        major_profile = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
-        minor_profile = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
-        best_score, key_note, scale, strength = -1, 'C', 'major', 0.0
-        for i in range(12):
-            for prof, sc_name in ((major_profile, 'major'), (minor_profile, 'minor')):
-                s = float(np.corrcoef(np.roll(prof, i), chroma_mean)[0, 1])
-                if s > best_score:
-                    best_score, key_note, scale, strength = s, notes[i], sc_name, s
-    else:
-        y_perc = librosa.effects.percussive(y_mid, margin=3.0)
-        onset_env = librosa.onset.onset_strength(y=y_perc, sr=sr, aggregate=np.median)
-        tempo_lr = librosa.feature.tempo(onset_envelope=onset_env, sr=sr)
-        bpm_l = float(np.atleast_1d(tempo_lr)[0])
-
-        if HAS_ESSENTIA:
-            rhythm = es.RhythmExtractor2013(method='multifeature')
-            bpm_e, _, _, _, bpm_candidates = rhythm(audio)
-            bpm_e = float(bpm_e)
-            bpm_p = float(es.PercivalBpmEstimator(sampleRate=sr)(audio))
-            candidates = [bpm_e, bpm_p, bpm_l]
-            if bpm_candidates is not None and len(bpm_candidates) > 0:
-                candidates += [float(b) for b in bpm_candidates[:4]]
-            raw_ref = (bpm_e + bpm_p) / 2
-        else:
-            candidates = [bpm_l]
-            raw_ref = bpm_l
-
-        expanded = []
-        for b in candidates:
-            if b > 0:
-                expanded.extend([b, b * 2, b / 2])
-        expanded = [b for b in expanded if 60 <= b <= 200]
-
-        def score(bpm_val):
-            return sum(1 for b in expanded if abs(b - bpm_val) / bpm_val < 0.02)
-
-        best_bpm = max(expanded, key=score) if expanded else raw_ref
-        harmonic_alts = [b for b in [best_bpm, best_bpm * 2, best_bpm / 2] if 60 <= b <= 200]
-        top_score = score(best_bpm)
-        candidates_final = [b for b in harmonic_alts if score(b) >= top_score - 1]
-        best_bpm = min(candidates_final, key=lambda b: abs(b - raw_ref))
-        bpm = round(best_bpm)
-
-        if HAS_ESSENTIA:
-            key_results = []
-            for profile in ['temperley', 'krumhansl', 'edma', 'bgate']:
-                kn, sc, st = es.KeyExtractor(profileType=profile, sampleRate=sr)(audio)
-                key_results.append((kn, sc, float(st)))
-            y_harm = librosa.effects.harmonic(y_mid, margin=4.0).astype(np.float32)
-            for profile in ('temperley', 'edma'):
-                kn, sc, st = es.KeyExtractor(profileType=profile, sampleRate=sr)(y_harm)
-                key_results.append((kn, sc, float(st) * 1.2))
-        else:
             chroma = librosa.feature.chroma_cqt(y=y_mid, sr=sr)
             chroma_mean = chroma.mean(axis=1)
             notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
             major_profile = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
             minor_profile = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
-            key_results = []
+            best_score, key_note, scale, strength = -1, 'C', 'major', 0.0
             for i in range(12):
-                maj = float(np.corrcoef(np.roll(major_profile, i), chroma_mean)[0, 1])
-                mn = float(np.corrcoef(np.roll(minor_profile, i), chroma_mean)[0, 1])
-                key_results.append((notes[i], 'major', max(0, maj)))
-                key_results.append((notes[i], 'minor', max(0, mn)))
+                for prof, sc_name in ((major_profile, 'major'), (minor_profile, 'minor')):
+                    s = float(np.corrcoef(np.roll(prof, i), chroma_mean)[0, 1])
+                    if s > best_score:
+                        best_score, key_note, scale, strength = s, notes[i], sc_name, s
+        else:
+            y_perc = librosa.effects.percussive(y_mid, margin=3.0)
+            onset_env = librosa.onset.onset_strength(y=y_perc, sr=sr, aggregate=np.median)
+            tempo_lr = librosa.feature.tempo(onset_envelope=onset_env, sr=sr)
+            bpm_l = float(np.atleast_1d(tempo_lr)[0])
 
-        vote_scores = defaultdict(float)
-        for kn, sc, st in key_results:
-            vote_scores[(kn, sc)] += st
-        best_key = max(vote_scores, key=vote_scores.__getitem__)
-        key_note, scale = best_key
-        strength = vote_scores[best_key] / len(key_results)
+            if HAS_ESSENTIA:
+                rhythm = es.RhythmExtractor2013(method='multifeature')
+                bpm_e, _, _, _, bpm_candidates = rhythm(audio)
+                bpm_e = float(bpm_e)
+                bpm_p = float(es.PercivalBpmEstimator(sampleRate=sr)(audio))
+                candidates = [bpm_e, bpm_p, bpm_l]
+                if bpm_candidates is not None and len(bpm_candidates) > 0:
+                    candidates += [float(b) for b in bpm_candidates[:4]]
+                raw_ref = (bpm_e + bpm_p) / 2
+            else:
+                candidates = [bpm_l]
+                raw_ref = bpm_l
 
-    scale_ru = {'major': 'мажор', 'minor': 'минор'}.get(scale, scale)
-    key_str = f'{key_note} {scale_ru}'
-    rms = librosa.feature.rms(y=y_mid)[0]
-    energy_pct = min(100, int(np.percentile(rms, 95) * 2000))
+            expanded = []
+            for b in candidates:
+                if b > 0:
+                    expanded.extend([b, b * 2, b / 2])
+            expanded = [b for b in expanded if 60 <= b <= 200]
 
-    try:
-        duration_s = float(librosa.get_duration(path=path))
-    except Exception:
-        duration_s = 0.0
+            def score(bpm_val):
+                return sum(1 for b in expanded if abs(b - bpm_val) / bpm_val < 0.02)
 
-    energy_level = max(1, min(10, int(round(energy_pct / 10.0)) or 1))
-    mood_tags = _mood_tags(key_note, scale, energy_pct, bpm)
+            best_bpm = max(expanded, key=score) if expanded else raw_ref
+            harmonic_alts = [b for b in [best_bpm, best_bpm * 2, best_bpm / 2] if 60 <= b <= 200]
+            top_score = score(best_bpm)
+            candidates_final = [b for b in harmonic_alts if score(b) >= top_score - 1]
+            best_bpm = min(candidates_final, key=lambda b: abs(b - raw_ref))
+            bpm = round(best_bpm)
 
-    result = {
-        'bpm': round(bpm),
-        'key': key_str,
-        'key_note': key_note,
-        'mode': scale,
-        'key_strength': round(float(strength), 2),
-        'energy': energy_pct,
-        'energy_level': energy_level,
-        'mood_tags': mood_tags,
-        'duration': duration_s,
-        'camelot': _to_camelot(key_note, scale),
-    }
-    _cache_set(path, result)
-    return result
+            if HAS_ESSENTIA:
+                key_results = []
+                for profile in ['temperley', 'krumhansl', 'edma', 'bgate']:
+                    kn, sc, st = es.KeyExtractor(profileType=profile, sampleRate=sr)(audio)
+                    key_results.append((kn, sc, float(st)))
+                y_harm = librosa.effects.harmonic(y_mid, margin=4.0).astype(np.float32)
+                for profile in ('temperley', 'edma'):
+                    kn, sc, st = es.KeyExtractor(profileType=profile, sampleRate=sr)(y_harm)
+                    key_results.append((kn, sc, float(st) * 1.2))
+            else:
+                chroma = librosa.feature.chroma_cqt(y=y_mid, sr=sr)
+                chroma_mean = chroma.mean(axis=1)
+                notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
+                major_profile = np.array([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])
+                minor_profile = np.array([6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17])
+                key_results = []
+                for i in range(12):
+                    maj = float(np.corrcoef(np.roll(major_profile, i), chroma_mean)[0, 1])
+                    mn = float(np.corrcoef(np.roll(minor_profile, i), chroma_mean)[0, 1])
+                    key_results.append((notes[i], 'major', max(0, maj)))
+                    key_results.append((notes[i], 'minor', max(0, mn)))
+
+            vote_scores = defaultdict(float)
+            for kn, sc, st in key_results:
+                vote_scores[(kn, sc)] += st
+            best_key = max(vote_scores, key=vote_scores.__getitem__)
+            key_note, scale = best_key
+            strength = vote_scores[best_key] / len(key_results)
+
+        scale_ru = {'major': 'мажор', 'minor': 'минор'}.get(scale, scale)
+        key_str = f'{key_note} {scale_ru}'
+        rms = librosa.feature.rms(y=y_mid)[0]
+        energy_pct = min(100, int(np.percentile(rms, 95) * 2000))
+
+        try:
+            duration_s = float(librosa.get_duration(path=path))
+        except Exception:
+            duration_s = 0.0
+
+        energy_level = max(1, min(10, int(round(energy_pct / 10.0)) or 1))
+        mood_tags = _mood_tags(key_note, scale, energy_pct, bpm)
+
+        result = {
+            'bpm': round(bpm),
+            'key': key_str,
+            'key_note': key_note,
+            'mode': scale,
+            'key_strength': round(float(strength), 2),
+            'energy': energy_pct,
+            'energy_level': energy_level,
+            'mood_tags': mood_tags,
+            'duration': duration_s,
+            'camelot': _to_camelot(key_note, scale),
+        }
+        _cache_set(path, result)
+        return result
 
 
 @flask_app.route('/api/analyze')
@@ -748,7 +788,7 @@ def api_waveform_peaks():
     try:
         import librosa
         import numpy as np
-        with _waveform_lock:
+        with _audio_native_lock:
             # Короткий даунсэмпл — меньше памяти и времени; без второго прохода get_duration
             y, sr = librosa.load(path, sr=8000, mono=True, duration=90)
             hop = max(1, len(y) // n)
@@ -786,7 +826,8 @@ def api_hot_cues():
     if not path or not os.path.exists(path):
         return jsonify({'error': 'Файл не найден'}), 404
     try:
-        data = detect_hot_cues(path)
+        with _audio_native_lock:
+            data = detect_hot_cues(path)
         cached = _cache_get(path)
         if cached and cached.get('bpm'):
             data['bpm'] = cached['bpm']
@@ -934,10 +975,7 @@ def dashboard_log_activity():
         return jsonify({'ok': False, 'error': 'path'}), 400
     if action not in ('analyze', 'stems', 'hotcues', 'files', 'compat'):
         action = 'analyze'
-    try:
-        if not os.path.isfile(path):
-            return jsonify({'ok': False, 'error': 'not a file'}), 400
-    except OSError:
+    if not os.path.isabs(path):
         return jsonify({'ok': False, 'error': 'invalid path'}), 400
 
     row = {'path': path, 'action': action, 't': time.time()}
@@ -1098,42 +1136,113 @@ def api_dashboard():
 
 # --- Запуск ---
 
+_APP_URL = 'http://127.0.0.1:5050/'
+
+_BOOT_HTML = '''<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"/>
+<style>
+  html,body{margin:0;height:100%;background:#0a0a0f;color:#f0f0f8;
+    font:16px -apple-system,BlinkMacSystemFont,sans-serif}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+  .spin{width:30px;height:30px;border:3px solid #2a2a3a;border-top-color:#7c5cfc;
+    border-radius:50%;animation:r .75s linear infinite}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style></head>
+<body><div class="spin"></div><p>Загрузка MusicAI…</p></body></html>'''
+
 def start_flask():
     print("[Flask] Запуск на порту 5050...")
     try:
-        flask_app.run(port=5050, debug=False, use_reloader=False)
+        flask_app.run(host='127.0.0.1', port=5050, debug=False, use_reloader=False, threaded=True)
     except Exception as e:
         print(f"[Flask] ОШИБКА: {e}")
 
+def _open_in_browser():
+    import webbrowser
+    print(f"[App] Открываем в браузере: {_APP_URL}")
+    webbrowser.open(_APP_URL)
+
+def _on_webview_start(window):
+    """macOS WKWebView: сначала evaluate_js, затем load_url (обход пустого окна)."""
+    def _boot():
+        time.sleep(0.25)
+        try:
+            window.evaluate_js('void(0)')
+        except Exception as e:
+            print(f"[App] evaluate_js: {e}")
+        time.sleep(0.1)
+        try:
+            print("[App] Загрузка интерфейса...")
+            window.load_url(_APP_URL)
+        except Exception as e:
+            print(f"[App] Ошибка load_url: {e}")
+        time.sleep(0.6)
+        try:
+            window.evaluate_js(
+                'document.documentElement.style.overflow="hidden";'
+                'document.body.style.overflowY="auto";'
+                'document.body.style.overflowX="hidden";'
+                'document.body.style.webkitOverflowScrolling="touch";'
+            )
+        except Exception:
+            pass
+        try:
+            window.evaluate_js(
+                'if(document.body){document.body.style.opacity="0.999";'
+                'requestAnimationFrame(()=>{document.body.style.opacity="1"})}'
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_boot, daemon=True).start()
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='MusicAI desktop app')
+    parser.add_argument(
+        '--browser', action='store_true',
+        help='Открыть интерфейс в системном браузере (без pywebview)',
+    )
+    args = parser.parse_args()
+
     print("[App] Старт приложения")
     t = threading.Thread(target=start_flask, daemon=True)
     t.start()
 
-    import time
     print("[App] Ждём Flask...")
     time.sleep(2)
 
-    # Проверяем что Flask отвечает
     import urllib.request
     try:
-        urllib.request.urlopen('http://localhost:5050/', timeout=5)
-        print("[App] Flask отвечает — открываем окно")
+        urllib.request.urlopen(_APP_URL, timeout=5)
+        print("[App] Flask отвечает")
     except Exception as e:
         print(f"[App] Flask НЕ отвечает: {e}")
+        raise SystemExit(1)
+
+    if args.browser:
+        _open_in_browser()
+        print("[App] Сервер работает. Ctrl+C для выхода.")
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            print("\n[App] Выход")
+        raise SystemExit(0)
 
     print("[App] Создаём окно pywebview")
+    debug = os.environ.get('MUSICAI_DEBUG', '').lower() in ('1', 'true', 'yes')
     try:
-        webview.create_window(
+        window = webview.create_window(
             'Musician Assistant',
-            'http://localhost:5050',
+            html=_BOOT_HTML,
             width=1200,
             height=800,
             min_size=(900, 600),
-            background_color='#0a0a0f'
+            background_color='#0a0a0f',
         )
         print("[App] Запускаем webview.start()")
-        webview.start()
+        webview.start(_on_webview_start, window, private_mode=False, debug=debug)
         print("[App] webview завершён")
     except Exception as e:
         print(f"[App] ОШИБКА webview: {e}")
+        print(f"[App] Попробуйте: python app.py --browser")

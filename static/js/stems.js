@@ -3,6 +3,7 @@ import { state } from './state.js';
 import { stemIcons, pauseAudio } from './player.js';
 import { openFilePicker, openFolderPicker } from './filePicker.js';
 import { logDashboardActivity } from './dashboardActivity.js';
+import { pathFromFileInput } from './audioPath.js';
 
 const dropZone           = document.getElementById('dropZone');
 const fileInfo           = document.getElementById('fileInfo');
@@ -73,11 +74,17 @@ function _bindDrag(el) {
   if (!el) return;
   el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag-over'); });
   el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
-  el.addEventListener('drop', (e) => {
+  el.addEventListener('drop', async (e) => {
     e.preventDefault();
     el.classList.remove('drag-over');
     const file = e.dataTransfer.files[0];
-    if (file) setFile(file.path || file.name);
+    if (!file) return;
+    try {
+      const path = await pathFromFileInput(file);
+      if (path) setFile(path);
+    } catch (err) {
+      showError(err.message || 'Не удалось открыть файл');
+    }
   });
 }
 
@@ -122,6 +129,7 @@ function updateSeparateBtn() {
 }
 
 export function setFile(path) {
+  if (!path || typeof path !== 'string') return;
   state.selectedFile = path;
   logDashboardActivity(path, 'stems');
   const parts = path.replace(/\\/g, '/').split('/');

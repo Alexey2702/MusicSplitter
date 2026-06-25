@@ -1,4 +1,5 @@
 // ── Entry point ──
+import { initWebViewScrollFix } from './scrollFix.js';
 import { initDashboard, refreshDashboard } from './dashboard.js';
 import './player.js';
 import './nav.js';
@@ -11,5 +12,6 @@ import './hotCuesPanel.js';
 import './compatible.js';
 import './bpmMode.js';
 
+initWebViewScrollFix();
 initDashboard();
 refreshDashboard();

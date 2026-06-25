@@ -24,19 +24,34 @@
   --player-h:    90px;
 }
 
+html {
+  height: 100%;
+  height: -webkit-fill-available;
+}
+
+/* pywebview (WKWebView): backdrop-filter часто даёт пустое окно */
+.wv-shell,
+.wv-shell * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
   background: var(--bg);
   color: var(--text);
-  height: 100vh;
-  overflow: hidden;
+  height: 100%;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
+  margin: 0;
 }
 
 /* ── App shell ── */
 .app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
 }
 
 /* ── Topbar ── */
@@ -177,7 +192,9 @@ body {
 /* ── Main ── */
 .main {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-bottom: var(--player-h);
   scrollbar-width: thin;
   scrollbar-color: var(--bg3) transparent;

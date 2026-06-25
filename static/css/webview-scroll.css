@@ -1,0 +1,74 @@
+/* WKWebView (pywebview): один скролл на уровне body, без вложенных overflow */
+
+html:has(body.wv-shell) {
+  height: 100%;
+  overflow: hidden;
+}
+
+body.wv-shell {
+  position: relative;
+  height: 100%;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+body.wv-shell .app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  height: auto;
+}
+
+body.wv-shell .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  flex-shrink: 0;
+}
+
+body.wv-shell .main {
+  flex: 1 0 auto;
+  min-height: 0;
+  overflow: visible !important;
+  padding-bottom: var(--player-h);
+}
+
+body.wv-shell .panel,
+body.wv-shell #panel-files,
+body.wv-shell .fs-layout,
+body.wv-shell .fs-main,
+body.wv-shell .fs-card,
+body.wv-shell #panel-stems,
+body.wv-shell #panel-compatible,
+body.wv-shell #panel-bpm,
+body.wv-shell #panel-hotcues,
+body.wv-shell #panel-track {
+  overflow: visible !important;
+  max-height: none !important;
+}
+
+body.wv-shell .home,
+body.wv-shell .fs-list,
+body.wv-shell .fs-sidebar,
+body.wv-shell .stems-sidebar,
+body.wv-shell .compat-scroll,
+body.wv-shell .compat-sidebar,
+body.wv-shell .bpm-tbody,
+body.wv-shell #panel-hotcues .hc-pad-list {
+  overflow: visible !important;
+  max-height: none !important;
+  flex: none !important;
+}
+
+/* Модалки и выпадашки — оставляем локальный скролл */
+body.wv-shell .search-results,
+body.wv-shell .picker-list,
+body.wv-shell .fs-bc-sib-list,
+body.wv-shell .ui-dropdown-menu {
+  overflow-y: auto;
+  max-height: min(70vh, 420px);
+}

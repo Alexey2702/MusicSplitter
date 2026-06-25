@@ -6,7 +6,11 @@
   flex-direction: column;
   position: relative;
   overflow-x: hidden;
+  overflow-y: auto;
   min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .home-bg-glow {

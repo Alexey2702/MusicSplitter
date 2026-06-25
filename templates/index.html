@@ -18,8 +18,9 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/panels/ui-shared.css') }}?v={{ asset_version }}"/>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/panels/compatible-dock.css') }}?v={{ asset_version }}"/>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/panels/home-dashboard-extras.css') }}?v={{ asset_version }}"/>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/webview-scroll.css') }}?v={{ asset_version }}"/>
 </head>
-<body>
+<body class="wv-shell">
 <div class="app">
 
 {% include 'partials/topbar.html' %}
@@ -31,6 +32,46 @@
 {% include 'partials/modals.html' %}
 {% include 'partials/ctx_menu.html' %}
 
+<script>
+(function () {
+  if (!document.body.classList.contains('wv-shell')) return;
+  function root() { return document.scrollingElement || document.documentElement; }
+  function chain(from) {
+    var out = [], el = from;
+    while (el && el !== root()) {
+      if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) out.push(el);
+      el = el.parentElement;
+    }
+    var r = root();
+    if (r.scrollHeight > r.clientHeight + 1) out.push(r);
+    return out;
+  }
+  function onWheel(e) {
+    if (e.defaultPrevented || e.ctrlKey) return;
+    var dy = e.deltaY, dx = e.deltaX;
+    if (e.deltaMode === 1) { dy *= 16; dx *= 16; }
+    else if (e.deltaMode === 2) { dy *= window.innerHeight; dx *= window.innerWidth; }
+    if (!dy && !dx) return;
+    var list = chain(e.target);
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (dy && el.scrollHeight > el.clientHeight + 1) {
+        var maxY = el.scrollHeight - el.clientHeight;
+        var nextY = Math.max(0, Math.min(maxY, el.scrollTop + dy));
+        if (Math.abs(nextY - el.scrollTop) > 0.01) {
+          el.scrollTop = nextY;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+    }
+  }
+  var opt = { passive: false, capture: true };
+  document.addEventListener('wheel', onWheel, opt);
+  document.addEventListener('mousewheel', onWheel, opt);
+})();
+</script>
 <script type="module" src="{{ url_for('static', filename='js/app.js') }}?v={{ asset_version }}"></script>
 </body>
 </html>

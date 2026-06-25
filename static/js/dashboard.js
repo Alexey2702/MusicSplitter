@@ -1,5 +1,6 @@
 // ── Стартовый дашборд: данные с сервера, drop zone, Camelot mini-wheel ──
 import { logDashboardActivity } from './dashboardActivity.js';
+import { pathFromFileInput } from './audioPath.js';
 
 const ACTION_ICON = {
   analyze: '♩',
@@ -235,17 +236,22 @@ function _initHomeDrop() {
     e.preventDefault();
     overlay.classList.remove('hidden');
   });
-  zone.addEventListener('drop', e => {
+  zone.addEventListener('drop', async (e) => {
     e.preventDefault();
     overlay.classList.add('hidden');
     chips.forEach(c => c.classList.remove('active'));
     const f = e.dataTransfer.files && e.dataTransfer.files[0];
     if (!f) return;
-    const path = f.path || f.name;
     const mode = _homeDropChoice;
     _homeDropChoice = 'stems';
     const AUDIO_RE = /\.(mp3|wav|flac|aiff|aif|m4a|ogg|opus)$/i;
-    if (!AUDIO_RE.test(path)) return;
+    let path;
+    try {
+      path = await pathFromFileInput(f);
+    } catch {
+      return;
+    }
+    if (!path || !AUDIO_RE.test(path)) return;
     if (mode === 'track') {
       logDashboardActivity(path, 'files');
       import('./trackView.js').then(m => {

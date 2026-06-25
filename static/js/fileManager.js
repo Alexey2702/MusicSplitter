@@ -22,6 +22,9 @@ const analysisByPath = new Map();
 const peaksCache = new Map();
 const waveAbortByPath = new Map();
 let analyzeRunning = false;
+let fsNavGen = 0;
+/** Очередь waveform — по одному запросу, иначе librosa в потоках → bus error на macOS */
+let _waveQueue = Promise.resolve();
 
 /** null | 'analysis' | 'bpm128' | 'key4a' | 'recent' */
 let fsSmartPreset = null;
@@ -278,10 +281,12 @@ fsViewListBtn?.addEventListener('click', () => setViewMode('list'));
 fsViewGridBtn?.addEventListener('click', () => setViewMode('grid'));
 
 export async function fsNavigate(path) {
+  const gen = ++fsNavGen;
   await ensureSidebar();
   const url = '/api/fs/list' + (path ? '?path=' + encodeURIComponent(path) : '');
   const res = await fetch(url);
   const data = await res.json();
+  if (gen !== fsNavGen) return;
   if (data.error) return;
 
   fsCurrentPath = data.path;
@@ -294,6 +299,7 @@ export async function fsNavigate(path) {
   renderBreadcrumb(data.breadcrumb);
 
   await _preloadCachedAnalysis(data.entries);
+  if (gen !== fsNavGen) return;
   refreshFilesView();
 }
 
@@ -609,18 +615,23 @@ async function loadPeaksForCanvas(canvas, path) {
   if (prev) prev.abort();
   const ac = new AbortController();
   waveAbortByPath.set(path, ac);
-  try {
-    const r = await fetch(`/api/waveform_peaks?n=72&path=${encodeURIComponent(path)}`, { signal: ac.signal });
-    const data = await r.json();
-    if (data.error || !Array.isArray(data.peaks) || !data.peaks.length) return;
-    peaksCache.set(path, data.peaks);
-    drawMiniWave(canvas, data.peaks);
-    canvas.classList.add('fs-mini-wave-visible');
-  } catch {
-    /* aborted */
-  } finally {
-    waveAbortByPath.delete(path);
-  }
+  const run = _waveQueue.then(async () => {
+    if (ac.signal.aborted) return;
+    try {
+      const r = await fetch(`/api/waveform_peaks?n=72&path=${encodeURIComponent(path)}`, { signal: ac.signal });
+      const data = await r.json();
+      if (data.error || !Array.isArray(data.peaks) || !data.peaks.length) return;
+      peaksCache.set(path, data.peaks);
+      drawMiniWave(canvas, data.peaks);
+      canvas.classList.add('fs-mini-wave-visible');
+    } catch {
+      /* aborted */
+    } finally {
+      waveAbortByPath.delete(path);
+    }
+  });
+  _waveQueue = run.catch(() => {});
+  return run;
 }
 
 function wireRow(row, entry, audio) {
