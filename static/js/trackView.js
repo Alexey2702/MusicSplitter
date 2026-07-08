@@ -2,7 +2,7 @@
 import {
   formatTime,
   loadAndPlay, pauseAudio, resumeAudio, stopAudio, seekTo,
-  getIsPlaying, getCurrentStemPath, getAudioBuffer, getElapsed, getAnalyser,
+  getIsPlaying, getCurrentStemPath, getAudioBuffer, getElapsed, getDuration, getAnalyser,
   onTick, offTick, onStop, offStop, onLoad, offLoad,
 } from './player.js';
 
@@ -114,12 +114,19 @@ export function openTrackView(file) {
   // Sync UI to current engine state immediately
   _syncUI();
 
-  // If same file already loaded — just sync, don't reload
-  if (getCurrentStemPath() === file.path && getAudioBuffer()) {
-    const buf = getAudioBuffer();
-    tvDuration.textContent = formatTime(buf.duration);
-    _drawTvWaveform(buf);
-    _fillInfo(file.path, file.name, file.size, buf);
+  // If same file already loaded or loading — sync UI, don't restart playback
+  if (getCurrentStemPath() === file.path) {
+    _pendingFile = file;
+    if (getAudioBuffer()) {
+      const buf = getAudioBuffer();
+      tvDuration.textContent = formatTime(buf.duration);
+      _drawTvWaveform(buf);
+      _fillInfo(file.path, file.name, file.size, buf);
+    } else {
+      const dur = getDuration();
+      if (dur) tvDuration.textContent = formatTime(dur);
+    }
+    _syncUI();
     if (getIsPlaying()) _startEq();
   } else {
     // Load via shared engine (stops whatever was playing)
@@ -149,10 +156,10 @@ export function openTrackView(file) {
 
 // Sync big player UI to current engine state (called when panel becomes visible)
 function _syncUI() {
-  const buf = getAudioBuffer();
-  if (!buf) return;
+  const dur = getDuration();
+  if (!dur) return;
   const elapsed = getElapsed();
-  tvProgress.style.width = (elapsed / buf.duration * 100) + '%';
+  tvProgress.style.width = (elapsed / dur * 100) + '%';
   tvCurrent.textContent  = formatTime(elapsed);
   tvBtnPlay.textContent  = getIsPlaying() ? '⏸' : '▶';
   if (getIsPlaying()) _startEq();
@@ -198,11 +205,11 @@ tvVolume.addEventListener('input', () => {
 
 // Seek on big waveform click
 tvWaveCanvas.addEventListener('click', e => {
-  const buf = getAudioBuffer();
-  if (!buf) return;
+  const dur = getDuration();
+  if (!dur) return;
   const rect = tvWaveCanvas.getBoundingClientRect();
   const pct  = Math.max(0, Math.min((e.clientX - rect.left) / rect.width, 1));
-  seekTo(pct * buf.duration);
+  seekTo(pct * dur);
   if (getIsPlaying()) _startEq();
 });
 

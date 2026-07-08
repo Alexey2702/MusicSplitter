@@ -87,9 +87,9 @@ def separate():
 
     def run():
         separation_state.update({
-            "running": True, "progress": 0, "done": False,
-            "error": None, "output_dir": output_dir, "mode": mode,
-            "result": None
+            "running": True, "progress": 0, "stage": "", "message": "",
+            "done": False, "error": None, "output_dir": output_dir, "mode": mode,
+            "result": None, "needs_save": False
         })
         try:
             if mode == '2stem':
@@ -155,7 +155,7 @@ def open_file_dialog():
     result = window.create_file_dialog(
         webview.OPEN_DIALOG,
         allow_multiple=False,
-        file_types=('Audio Files (*.mp3;*.wav;*.flac;*.aiff;*.m4a)', 'All files (*.*)')
+        file_types=('Audio Files (*.mp3;*.wav;*.flac;*.aiff;*.aif;*.m4a;*.ogg;*.opus)', 'All files (*.*)')
     )
     if result:
         return jsonify({"path": result[0]})
@@ -316,12 +316,44 @@ def stream_audio():
 def fs_quickloc():
     loc = request.args.get('loc', 'home')
     home = os.path.expanduser('~')
+
+    def _first_existing(*candidates):
+        for p in candidates:
+            if p and os.path.isdir(p):
+                return p
+        return candidates[0] if candidates else home
+
+    desktop_candidates = [
+        os.path.join(home, 'Desktop'),
+        os.path.join(home, 'OneDrive', 'Desktop'),
+        os.path.join(home, 'Рабочий стол'),
+        os.path.join(home, 'OneDrive', 'Рабочий стол'),
+    ]
+    downloads_candidates = [
+        os.path.join(home, 'Downloads'),
+        os.path.join(home, 'OneDrive', 'Downloads'),
+        os.path.join(home, 'Загрузки'),
+        os.path.join(home, 'OneDrive', 'Загрузки'),
+    ]
+    documents_candidates = [
+        os.path.join(home, 'Documents'),
+        os.path.join(home, 'OneDrive', 'Documents'),
+        os.path.join(home, 'Документы'),
+        os.path.join(home, 'OneDrive', 'Документы'),
+    ]
+    music_candidates = [
+        os.path.join(home, 'Music'),
+        os.path.join(home, 'OneDrive', 'Music'),
+        os.path.join(home, 'Музыка'),
+        os.path.join(home, 'OneDrive', 'Музыка'),
+    ]
+
     paths = {
         'home':      home,
-        'desktop':   os.path.join(home, 'Desktop'),
-        'downloads': os.path.join(home, 'Downloads'),
-        'documents': os.path.join(home, 'Documents'),
-        'music':     os.path.join(home, 'Music'),
+        'desktop':   _first_existing(*desktop_candidates),
+        'downloads': _first_existing(*downloads_candidates),
+        'documents': _first_existing(*documents_candidates),
+        'music':     _first_existing(*music_candidates),
     }
     path = paths.get(loc, home)
     if not os.path.exists(path):
@@ -397,8 +429,6 @@ def analyze_track():
         end   = int(total * 0.80)
         y_mid = y[start:end]
         audio = y_mid.astype(np.float32)
-
-        # ── BPM: multi-method voting ──
 
         # ── BPM: multi-method voting ──
         y_perc = librosa.effects.percussive(y_mid, margin=3.0)
