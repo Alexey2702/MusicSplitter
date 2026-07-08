@@ -416,6 +416,10 @@ async function _buildMixer(stems, dir) {
 }
 
 function showError(msg) {
+  if (state.progressInterval) {
+    clearInterval(state.progressInterval);
+    state.progressInterval = null;
+  }
   progressStage.textContent = '❌ Ошибка';
   progressMsg.textContent = msg;
   progressMsg.style.color = 'var(--red)';

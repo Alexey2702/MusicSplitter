@@ -34,6 +34,11 @@ export function getIsPlaying()       { return isPlaying; }
 export function getAudioBuffer()     { return audioBuffer; }
 export function getSeekOffset()      { return seekOffset; }
 export function getElapsed()         { return mediaEl ? mediaEl.currentTime : 0; }
+export function getDuration() {
+  if (audioBuffer) return audioBuffer.duration;
+  if (mediaEl && mediaEl.duration && !isNaN(mediaEl.duration)) return mediaEl.duration;
+  return 0;
+}
 export function getAnalyser()        { return analyserNode; }
 
 export function onTick(cb)  { _tickCbs.add(cb); }
@@ -84,11 +89,11 @@ export async function loadAndPlay(path, name, card) {
   if (ctx.state === 'suspended') await ctx.resume();
 
   // ── HTMLAudioElement for instant streaming playback ──
-  if (mediaSource) { try { mediaSource.disconnect(); } catch(e){} }
+  if (mediaSource) { try { mediaSource.disconnect(); } catch (e) {} mediaSource = null; }
   mediaEl = new Audio();
   mediaEl.crossOrigin = 'anonymous';
   mediaEl.src = '/api/stream?path=' + encodeURIComponent(path);
-  mediaEl.volume = parseFloat(volumeSlider.value);
+  mediaEl.volume = 1;
 
   mediaSource = ctx.createMediaElementSource(mediaEl);
   gainNode    = ctx.createGain();
@@ -269,5 +274,4 @@ onLoad((buffer, path) => {
 volumeSlider.addEventListener('input', () => {
   const v = parseFloat(volumeSlider.value);
   if (gainNode) gainNode.gain.value = v;
-  if (mediaEl)  mediaEl.volume = v;
 });

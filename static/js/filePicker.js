@@ -1,5 +1,6 @@
 // ── Custom File Picker Modal ──
 import { loadAndPlay, stemIcons, getCurrentStemPath, getIsPlaying, pauseAudio } from './player.js';
+import { isAudioFile, parentPath } from './state.js';
 
 const overlay   = document.getElementById('filePickerOverlay');
 const closeBtn  = document.getElementById('filePickerClose');
@@ -107,7 +108,7 @@ async function pickerNavigate(path) {
 }
 
 function renderPickerRow(entry, canNavigate) {
-  const isAudio = /\.(mp3|wav|flac|aiff|m4a|ogg)$/i.test(entry.name);
+  const isAudio = isAudioFile(entry.name);
   const icon    = entry.is_dir ? '📁' : (isAudio ? '🎵' : fileIcon(entry.name));
 
   const row = document.createElement('div');
@@ -185,8 +186,7 @@ document.querySelectorAll('[data-picker-loc]').forEach(btn => {
 // ── Up button ──
 document.getElementById('filePickerUp').addEventListener('click', () => {
   if (!pickerCurrentPath) return;
-  const parent = pickerCurrentPath.split('/').slice(0, -1).join('/') || '/';
-  pickerNavigate(parent);
+  pickerNavigate(parentPath(pickerCurrentPath));
 });
 
 // ── Helpers ──

@@ -1,5 +1,6 @@
 // ── File Manager Panel ──
 import { loadAndPlay, getCurrentStemPath, getIsPlaying, pauseAudio } from './player.js';
+import { isAudioFile, parentPath } from './state.js';
 // Lazy imports to avoid circular dependencies
 async function showPanel(name) {
   const { showPanel: _show } = await import('./nav.js');
@@ -60,7 +61,7 @@ export async function fsNavigate(path) {
     row.dataset.isDir = entry.is_dir;
     row.dataset.name  = entry.name;
 
-    const isAudio = /\.(mp3|wav|flac|aiff|m4a|ogg)$/i.test(entry.name);
+    const isAudio = isAudioFile(entry.name);
     const icon    = entry.is_dir ? '📁' : (isAudio ? '🎵' : fileIcon(entry.name));
 
     const actionsHtml = entry.is_dir ? '' : `
@@ -78,7 +79,7 @@ export async function fsNavigate(path) {
 
     row.addEventListener('dblclick', () => {
       if (entry.is_dir) fsNavigate(entry.path);
-      else if (/\.(mp3|wav|flac|aiff|m4a|ogg)$/i.test(entry.name)) openTrackView(entry);
+      else if (isAudioFile(entry.name)) openTrackView(entry);
     });
     row.addEventListener('click', e => {
       const btn = e.target.closest('[data-action]');
@@ -99,8 +100,7 @@ export async function fsNavigate(path) {
 
 function fsGoUp() {
   if (!fsCurrentPath) return;
-  const parent = fsCurrentPath.split('/').slice(0, -1).join('/') || '/';
-  fsNavigate(parent);
+  fsNavigate(parentPath(fsCurrentPath));
 }
 
 async function fsMkdir() {
@@ -130,7 +130,7 @@ async function openTrackView(entry) {
 // ── Context menu ──
 function showCtxMenu(x, y, entry) {
   ctxTarget = entry;
-  const isAudio = /\.(mp3|wav|flac|aiff|m4a|ogg)$/i.test(entry.name);
+  const isAudio = isAudioFile(entry.name);
   document.getElementById('ctxOpen').style.display   = isAudio && !entry.is_dir ? '' : 'none';
   document.getElementById('ctxPlay').style.display   = isAudio && !entry.is_dir ? '' : 'none';
   document.getElementById('ctxSend').style.display   = isAudio && !entry.is_dir ? '' : 'none';
@@ -143,6 +143,11 @@ document.addEventListener('click', () => ctxMenu.classList.add('hidden'));
 
 document.getElementById('ctxOpen').addEventListener('click', () => {
   if (ctxTarget) openTrackView(ctxTarget);
+});
+document.getElementById('ctxPlay').addEventListener('click', () => {
+  if (ctxTarget && isAudioFile(ctxTarget.name)) {
+    fsPlayFile(ctxTarget.path, ctxTarget.name);
+  }
 });
 document.getElementById('ctxSend').addEventListener('click', () => {
   if (ctxTarget) fsSendToSplitter(ctxTarget.path);
